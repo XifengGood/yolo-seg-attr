@@ -1,0 +1,2051 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>标注整理</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f4f4f5;
+      --panel: #ffffff;
+      --line: #d4d4d8;
+      --ink: #18181b;
+      --muted: #52525b;
+      --accent: #1d4ed8;
+      --left-w: 280px;
+      --right-w: 260px;
+    }
+    * { box-sizing: border-box; }
+    html {
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+    }
+    body {
+      height: 100%;
+      margin: 0;
+      display: grid;
+      grid-template-columns: var(--left-w) 1fr var(--right-w);
+      grid-template-rows: auto minmax(0, 1fr) auto;
+      background: var(--bg);
+      color: var(--ink);
+      font: 14px/1.4 system-ui, sans-serif;
+      min-height: 0;
+      overflow: hidden;
+    }
+    #topChrome {
+      grid-row: 1;
+      grid-column: 1 / -1;
+    }
+    #listPanel {
+      grid-row: 2;
+      grid-column: 1;
+    }
+    #stage {
+      grid-row: 2;
+      grid-column: 2;
+    }
+    aside.tools {
+      grid-row: 2;
+      grid-column: 3;
+    }
+    #helpBar {
+      grid-row: 3;
+      grid-column: 1 / -1;
+    }
+    body.layout-dragging { user-select: none; cursor: col-resize; }
+    #topChrome {
+      background: var(--panel);
+      border-bottom: 1px solid var(--line);
+      flex-shrink: 0;
+    }
+    .top-primary {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: 8px 12px;
+      padding: 8px 12px;
+    }
+    .top-brand {
+      font-weight: 700;
+      font-size: 15px;
+      padding: 6px 0;
+      flex: 0 0 auto;
+    }
+    .top-groups {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: 8px 12px;
+      flex: 1 1 320px;
+      min-width: 0;
+    }
+    .top-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: 8px;
+      padding: 4px 8px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fafafa;
+    }
+    .top-group label { min-width: 0; }
+    .top-status {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex: 0 0 auto;
+      padding: 4px 8px;
+      border-radius: 8px;
+      background: #f4f4f5;
+      border: 1px solid var(--line);
+      font-size: 12px;
+    }
+    #position { color: var(--muted); white-space: nowrap; }
+    #status { font-weight: 600; white-space: nowrap; color: var(--ink); }
+    .top-section {
+      border-top: 1px solid var(--line);
+    }
+    .top-section summary {
+      cursor: pointer;
+      list-style: none;
+      user-select: none;
+      padding: 8px 12px;
+      font-weight: 600;
+      color: var(--muted);
+      background: #fafafa;
+    }
+    .top-section summary::-webkit-details-marker { display: none; }
+    .top-section summary::after {
+      content: "展开";
+      float: right;
+      font-weight: 400;
+      color: var(--accent);
+    }
+    .top-section[open] summary::after { content: "收起"; }
+    .top-section-body {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: 8px;
+      padding: 8px 12px 10px;
+    }
+    .top-section-body label { min-width: 120px; flex: 1 1 140px; max-width: 220px; }
+    .top-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      flex: 1 1 100%;
+    }
+    .top-actions button { flex: 0 1 auto; }
+    #chosenCount {
+      margin-left: auto;
+      align-self: center;
+      color: var(--muted);
+      font-size: 12px;
+      white-space: nowrap;
+    }
+    #helpBar {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 0;
+      padding: 0;
+      background: var(--panel);
+      border-bottom: 0;
+      border-top: 1px solid var(--line);
+      flex-shrink: 0;
+      min-height: 0;
+    }
+    #helpToggle {
+      width: 100%;
+      text-align: left;
+      border: 0;
+      border-radius: 0;
+      background: var(--panel);
+      color: var(--muted);
+      padding: 8px 12px;
+      font-weight: 600;
+    }
+    #helpToggle::after {
+      content: "展开";
+      float: right;
+      font-weight: 400;
+      color: var(--accent);
+    }
+    #helpBar[data-open="true"] #helpToggle::after { content: "收起"; }
+    #helpContent {
+      display: none;
+      padding: 0 12px 12px;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.55;
+      max-height: 28vh;
+      overflow: auto;
+    }
+    #helpBar[data-open="true"] #helpContent { display: block; }
+    aside {
+      background: var(--panel);
+      border-right: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      position: relative;
+      min-width: 0;
+    }
+    aside.tools {
+      border-right: 0;
+      border-left: 1px solid var(--line);
+      padding: 0;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .panel-resize {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 8px;
+      z-index: 6;
+      cursor: col-resize;
+      touch-action: none;
+    }
+    .panel-resize:hover,
+    body.layout-dragging .panel-resize { background: rgba(29, 78, 216, 0.12); }
+    #resizeList { right: -4px; }
+    #resizeTools { left: -4px; }
+    .tools-scroll {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .tool-section {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fff;
+      flex-shrink: 0;
+    }
+    .tool-section.grow {
+      flex: 0 1 auto;
+      min-height: 0;
+      max-height: min(42vh, 420px);
+      display: flex;
+      flex-direction: column;
+    }
+    .tool-section summary {
+      cursor: pointer;
+      padding: 8px 10px;
+      font-weight: 600;
+      list-style: none;
+      user-select: none;
+    }
+    .tool-section summary::-webkit-details-marker { display: none; }
+    .tool-section summary::after {
+      content: "▾";
+      float: right;
+      color: var(--muted);
+      font-weight: 400;
+    }
+    .tool-section:not([open]) summary::after { content: "▸"; }
+    .tool-section .section-body {
+      padding: 0 10px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .tool-section.grow .section-body {
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .tool-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .tool-actions button { flex: 1 1 calc(50% - 6px); min-width: 104px; }
+    label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+    select, input, button {
+      font: inherit;
+      color: var(--ink);
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 6px 8px;
+    }
+    #dataset { min-width: 140px; max-width: 100%; width: 100%; }
+    #query { min-width: 120px; }
+    button { cursor: pointer; }
+    button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+    button.active { outline: 2px solid var(--accent); }
+    .row {
+      width: 100%;
+      text-align: left;
+      border: 0;
+      border-bottom: 1px solid var(--line);
+      border-radius: 0;
+      background: transparent;
+      padding: 8px 10px;
+    }
+    .row.current { background: #dbeafe; }
+    .row small { display: block; color: var(--muted); }
+    .rowline { display: flex; align-items: stretch; border-bottom: 1px solid var(--line); }
+    .rowline input[type="checkbox"] { margin: 0 8px; align-self: center; }
+    .rowline .row { flex: 1; border-bottom: 0; }
+    #stage {
+      position: relative;
+      min-width: 0;
+      min-height: 0;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    canvas {
+      flex: 1;
+      width: 100%;
+      height: 100%;
+      min-height: 0;
+      display: block;
+      background: #111;
+      cursor: crosshair;
+    }
+    .classes {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .classes button {
+      flex: 1 1 calc(50% - 6px);
+      min-width: 88px;
+    }
+    .swatch { width: 10px; height: 10px; display: inline-block; margin-right: 6px; }
+    #listPanel {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      min-width: 0;
+      overflow: hidden;
+    }
+    #list {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+    }
+    #instances { overflow: auto; display: flex; flex-direction: column; gap: 4px; min-height: 0; flex: 1; }
+    #instances button { text-align: left; }
+    #instances button.grouped { background: #eff6ff; }
+    #instances button.instance { box-shadow: inset 3px 0 #f97316; }
+    .attr-tags { display: inline-flex; gap: 4px; margin-left: 6px; vertical-align: middle; }
+    .attr-tag {
+      font-size: 10px;
+      line-height: 1.2;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: #fef3c7;
+      color: #92400e;
+      font-weight: 600;
+    }
+    .attr-tag.roll { background: #dbeafe; color: #1d4ed8; }
+    .attr-tag.v2-main { background: #e0f2fe; color: #0369a1; }
+    .attr-tag.v2-occ { background: #ede9fe; color: #6d28d9; }
+    .attr-tag.v2-dmg { background: #fee2e2; color: #b91c1c; }
+    .attr-tag.v2-def { background: #ffedd5; color: #c2410c; }
+    .attr-tag.v2-rev { background: #fef3c7; color: #92400e; }
+    .v2-field { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+    .v2-field select { width: 100%; padding: 4px 6px; font-size: 12px; }
+    .v2-actions { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+    .attr-row {
+      flex-direction: row;
+      align-items: center;
+      gap: 8px;
+      color: var(--ink);
+    }
+    .attr-row input[type="checkbox"] { width: auto; margin: 0; }
+  </style>
+</head>
+<body>
+  <div id="topChrome">
+    <div class="top-primary">
+      <div class="top-brand">标注整理</div>
+      <div class="top-groups">
+        <div class="top-group">
+          <label>数据集
+            <select id="dataset"></select>
+          </label>
+          <label>划分
+            <select id="split">
+              <option value="train">训练集</option>
+              <option value="val">验证集</option>
+            </select>
+          </label>
+        </div>
+        <div class="top-group">
+          <label>筛选
+            <select id="filter">
+              <option value="all">全部</option>
+              <option value="needs_review">仅待复核 needs_review</option>
+              <option value="defect">含破损/变形 damage|deformed</option>
+              <option value="rare">含稀有类 cyl/vac/foam/irr</option>
+              <option value="empty">仅空标注</option>
+              <option value="labeled">有标注</option>
+            </select>
+          </label>
+          <label>文件名
+            <input id="query" type="search" placeholder="过滤文件名" />
+          </label>
+        </div>
+      </div>
+      <div class="top-status">
+        <span id="position"></span>
+        <span id="status">未修改</span>
+      </div>
+    </div>
+    <details class="top-section" id="datasetTools">
+      <summary>数据集整理</summary>
+      <div class="top-section-body">
+        <button id="copyDataset" type="button">复制数据集</button>
+        <label>拣选到
+          <select id="targetDataset"></select>
+        </label>
+        <label>新数据集
+          <input id="newDataset" type="text" placeholder="留空则用已有数据集" />
+        </label>
+        <label>目标划分
+          <select id="targetSplit">
+            <option value="train">训练集</option>
+            <option value="val">验证集</option>
+          </select>
+        </label>
+        <div class="top-actions">
+          <button id="pick" class="primary" type="button">拣选选中</button>
+          <button id="selectVisible" type="button">全选当前列表</button>
+          <button id="clearChosen" type="button">取消选择</button>
+          <button id="removeChosen" type="button">剔除选中</button>
+          <span id="chosenCount">已选 0</span>
+        </div>
+      </div>
+    </details>
+  </div>
+  <aside id="listPanel">
+    <div class="panel-resize" id="resizeList" title="拖拽调整图片列表宽度"></div>
+    <div id="list"></div>
+  </aside>
+  <div id="stage">
+    <canvas id="canvas"></canvas>
+  </div>
+  <aside class="tools">
+    <div class="panel-resize" id="resizeTools" title="拖拽调整工具栏宽度"></div>
+    <div class="tools-scroll">
+      <details class="tool-section" open>
+        <summary>类别</summary>
+        <div class="section-body">
+          <div id="classes" class="classes"></div>
+        </div>
+      </details>
+      <details class="tool-section" open>
+        <summary>绘制与编辑</summary>
+        <div class="section-body tool-actions">
+          <button id="modePoly" class="active" type="button">多边形</button>
+          <button id="modeRect" type="button">矩形</button>
+          <button id="modeMove" type="button">挪动</button>
+          <button id="modeErase" type="button">框选删点</button>
+          <button id="hideBoxes" type="button">隐藏选框</button>
+          <button id="simplify" type="button">简化选中轮廓</button>
+          <button id="merge" type="button">标为同一实例</button>
+          <button id="split" type="button">拆开实例</button>
+          <button id="duplicate" type="button">复制选中</button>
+          <button id="remove" type="button">删除选中</button>
+          <button id="clear" type="button">清空为空背景</button>
+        </div>
+      </details>
+      <details class="tool-section" open>
+        <summary>保存与翻页</summary>
+        <div class="section-body tool-actions">
+          <button id="save" class="primary" type="button">保存</button>
+          <button id="exportCvat" type="button" hidden>导出 CVAT XML</button>
+          <button id="prev" type="button">上一张</button>
+          <button id="next" type="button">下一张</button>
+        </div>
+      </details>
+      <details class="tool-section" id="attrSection" hidden>
+        <summary>实例属性</summary>
+        <div class="section-body" id="attrPanel"></div>
+      </details>
+      <details class="tool-section grow" open>
+        <summary>实例</summary>
+        <div class="section-body">
+          <div id="instances"></div>
+        </div>
+      </details>
+    </div>
+  </aside>
+  <footer id="helpBar" data-open="false">
+    <button id="helpToggle" type="button">操作说明</button>
+    <div id="helpContent">
+      按住 Shift 点选多个区域，再点「标为同一实例」：轮廓仍分开保存，写成 class id=实例号 x y ...。同一类别、同一实例号在训练时合成一张掩码，框按合成后的掩码计算。没有实例号的轮廓仍各算一个实例。「拆开实例」会取消这个关系。勾选左侧图片后可以拣选到其他数据集，或从当前数据集剔除。选中轮廓后，用「框选删点」拖一个框，松开后删除框内顶点。单击边上插入顶点，右键白点删除该点。「挪动」模式按住轮廓拖动，方向键微调，Shift 加速。H 隐藏或显示选框。Delete 删除整条轮廓，Ctrl+D 复制选中轮廓。Ctrl+S 保存，A/D 切换图片。滚轮缩放，空格拖拽平移。
+    </div>
+  </footer>
+  <script>
+    const COLORS = [
+      "#00c8ff", "#00dc00", "#ff5000", "#ffb400", "#b478ff", "#00b4b4",
+      "#ff00b4", "#787878", "#c86432", "#1673f9", "#ffff00", "#00ff80", "#ff00ff",
+    ];
+    const state = {
+      names: [],
+      images: [],
+      view: [],
+      index: 0,
+      objects: [],
+      draft: [],
+      cursor: null,
+      edgeHover: null,
+      eraseBox: null,
+      mode: "poly",
+      hideBoxes: false,
+      classId: 0,
+      dataset: "",
+      split: "train",
+      selected: -1,
+      group: new Set(),
+      dirty: false,
+      undo: [],
+      scale: 1,
+      ox: 0,
+      oy: 0,
+      space: false,
+      drag: null,
+      moved: false,
+      image: new Image(),
+      datasets: [],
+      chosen: new Set(),
+      instanceBoxes: [],
+      instanceAttrs: [],
+      v2Schema: null,
+    };
+    const RARE_PKG = new Set(["cylindrical", "irregular"]);
+    const RARE_MAT = new Set(["foam", "vacuum", "other"]);
+    function defaultV2() {
+      const obj = {};
+      if (Array.isArray(state.v2Schema)) {
+        state.v2Schema.forEach((f) => { obj[f.name] = f.default; });
+      }
+      return obj;
+    }
+    const ATTR_LABELS = { broken: "破损 broken", roll: "可滚 roll" };
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+
+    function colorOf(id) { return COLORS[id % COLORS.length]; }
+    function nameOf(id) {
+      const found = state.names.find((item) => item.id === id);
+      return found ? found.name : String(id);
+    }
+    function attrTags(item) {
+      const tags = [];
+      if (state.v2Schema && item.v2) {
+        const v = item.v2;
+        tags.push(`<span class="attr-tag v2-main">${v.package_type}/${v.material_type}</span>`);
+        if (v.occluded) tags.push('<span class="attr-tag v2-occ">遮挡</span>');
+        if (v.damage) tags.push('<span class="attr-tag v2-dmg">破损</span>');
+        if (v.deformed) tags.push('<span class="attr-tag v2-def">变形</span>');
+        if (v.needs_review) tags.push('<span class="attr-tag v2-rev">待审</span>');
+        return `<span class="attr-tags">${tags.join("")}</span>`;
+      }
+      if (item.broken) tags.push('<span class="attr-tag">破损</span>');
+      if (item.roll) tags.push('<span class="attr-tag roll">可滚</span>');
+      return tags.length ? `<span class="attr-tags">${tags.join("")}</span>` : "";
+    }
+    function renderAttrPanel() {
+      const section = document.getElementById("attrSection");
+      const panel = document.getElementById("attrPanel");
+      const exportBtn = document.getElementById("exportCvat");
+      if (exportBtn) exportBtn.hidden = !state.v2Schema;
+      if (state.v2Schema && state.v2Schema.length) {
+        section.hidden = false;
+        section.open = true;
+        panel.innerHTML = "";
+        if (state.selected < 0 || !state.objects[state.selected]) {
+          const hint = document.createElement("p");
+          hint.style.cssText = "margin:0;font-size:12px;color:var(--muted)";
+          hint.textContent = "选中一条实例后可编辑 5 属性";
+          panel.appendChild(hint);
+        } else {
+          const item = state.objects[state.selected];
+          if (!item.v2) item.v2 = defaultV2();
+          state.v2Schema.forEach((field) => {
+            if (field.type === "select") {
+              const wrap = document.createElement("label");
+              wrap.className = "v2-field";
+              const title = document.createElement("span");
+              title.textContent = field.label;
+              const sel = document.createElement("select");
+              field.options.forEach((opt) => {
+                const o = document.createElement("option");
+                o.value = opt.value;
+                o.textContent = opt.label;
+                sel.appendChild(o);
+              });
+              sel.value = item.v2[field.name] ?? field.default;
+              sel.onchange = () => {
+                remember();
+                instanceIndexes(state.selected).forEach((idx) => {
+                  if (!state.objects[idx].v2) state.objects[idx].v2 = defaultV2();
+                  state.objects[idx].v2[field.name] = sel.value;
+                });
+                markDirty();
+                renderInstances();
+              };
+              wrap.append(title, sel);
+              panel.appendChild(wrap);
+            } else {
+              const label = document.createElement("label");
+              label.className = "attr-row";
+              const box = document.createElement("input");
+              box.type = "checkbox";
+              box.checked = Boolean(item.v2[field.name]);
+              box.onchange = () => {
+                remember();
+                instanceIndexes(state.selected).forEach((idx) => {
+                  if (!state.objects[idx].v2) state.objects[idx].v2 = defaultV2();
+                  state.objects[idx].v2[field.name] = box.checked;
+                });
+                markDirty();
+                renderInstances();
+              };
+              label.append(box, document.createTextNode(field.label));
+              panel.appendChild(label);
+            }
+          });
+        }
+        const actions = document.createElement("div");
+        actions.className = "v2-actions";
+        const btnNext = document.createElement("button");
+        btnNext.type = "button";
+        btnNext.className = "primary";
+        btnNext.textContent = "已复核并跳下一待审 (Q)";
+        btnNext.onclick = () => markReviewedAndNext();
+        const btnAll = document.createElement("button");
+        btnAll.type = "button";
+        btnAll.textContent = "本图全部已复核并保存";
+        btnAll.onclick = async () => {
+          if (!state.objects.length) return;
+          remember();
+          state.objects.forEach((o) => {
+            if (!o.v2) o.v2 = defaultV2();
+            o.v2.needs_review = false;
+          });
+          markDirty();
+          renderInstances();
+          await save();
+        };
+        actions.append(btnNext, btnAll);
+        panel.appendChild(actions);
+        return;
+      }
+      if (!state.instanceAttrs.length) {
+        section.hidden = true;
+        panel.innerHTML = "";
+        return;
+      }
+      section.hidden = false;
+      panel.innerHTML = "";
+      if (state.selected < 0) {
+        const hint = document.createElement("p");
+        hint.style.cssText = "margin:0;font-size:12px;color:var(--muted)";
+        hint.textContent = "选中一条实例后可编辑属性";
+        panel.appendChild(hint);
+        return;
+      }
+      const item = state.objects[state.selected];
+      state.instanceAttrs.forEach((key) => {
+        const label = document.createElement("label");
+        label.className = "attr-row";
+        const box = document.createElement("input");
+        box.type = "checkbox";
+        box.checked = Boolean(item[key]);
+        box.onchange = () => {
+          remember();
+          instanceIndexes(state.selected).forEach((objectIndex) => {
+            state.objects[objectIndex][key] = box.checked;
+          });
+          markDirty();
+          renderInstances();
+          renderAttrPanel();
+        };
+        label.append(box, document.createTextNode(ATTR_LABELS[key] || key));
+        panel.appendChild(label);
+      });
+    }
+    async function markReviewedAndNext() {
+      if (!state.v2Schema) return;
+      if (state.selected >= 0 && state.objects[state.selected]) {
+        remember();
+        instanceIndexes(state.selected).forEach((idx) => {
+          if (!state.objects[idx].v2) state.objects[idx].v2 = defaultV2();
+          state.objects[idx].v2.needs_review = false;
+        });
+        markDirty();
+      }
+      const start = state.selected >= 0 ? state.selected + 1 : 0;
+      let nextIdx = -1;
+      for (let step = 0; step < state.objects.length; step += 1) {
+        const idx = (start + step) % state.objects.length;
+        const v = state.objects[idx].v2;
+        if (v && v.needs_review) { nextIdx = idx; break; }
+      }
+      if (nextIdx >= 0) {
+        selectOnly(nextIdx);
+        renderInstances();
+        draw();
+      } else {
+        renderInstances();
+        await save();
+        if (state.index + 1 < state.view.length) {
+          await goto(state.index + 1);
+          const firstRev = state.objects.findIndex((o) => o.v2 && o.v2.needs_review);
+          if (firstRev >= 0) { selectOnly(firstRev); renderInstances(); draw(); }
+        } else {
+          setStatus("已保存（当前已是最后一张）");
+        }
+      }
+    }
+    function setStatus(text) { document.getElementById("status").textContent = text; }
+    function markDirty() {
+      state.dirty = true;
+      setStatus("未保存");
+    }
+    function remember() {
+      state.undo.push(JSON.stringify(state.objects));
+      if (state.undo.length > 40) state.undo.shift();
+    }
+
+    function resize() {
+      const ratio = window.devicePixelRatio || 1;
+      canvas.width = canvas.clientWidth * ratio;
+      canvas.height = canvas.clientHeight * ratio;
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      draw();
+    }
+    function fit() {
+      if (!state.image.naturalWidth) return;
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      state.scale = Math.min(width / state.image.naturalWidth, height / state.image.naturalHeight);
+      state.ox = (width - state.image.naturalWidth * state.scale) / 2;
+      state.oy = (height - state.image.naturalHeight * state.scale) / 2;
+    }
+    function toImage(x, y) {
+      return [(x - state.ox) / state.scale, (y - state.oy) / state.scale];
+    }
+    function pointer(event) {
+      const rect = canvas.getBoundingClientRect();
+      return [event.clientX - rect.left, event.clientY - rect.top];
+    }
+    function normalized(point) {
+      return [
+        Math.min(1, Math.max(0, point[0] / state.image.naturalWidth)),
+        Math.min(1, Math.max(0, point[1] / state.image.naturalHeight)),
+      ];
+    }
+    function pixels(points) {
+      return points.map((point) => [
+        point[0] * state.image.naturalWidth,
+        point[1] * state.image.naturalHeight,
+      ]);
+    }
+    function inside(point, polygon) {
+      let hit = false;
+      for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+        const yi = polygon[i][1];
+        const yj = polygon[j][1];
+        const xi = polygon[i][0];
+        const xj = polygon[j][0];
+        const cross = (yi > point[1]) !== (yj > point[1])
+          && point[0] < ((xj - xi) * (point[1] - yi)) / ((yj - yi) || 1e-9) + xi;
+        if (cross) hit = !hit;
+      }
+      return hit;
+    }
+    function hitObject(point) {
+      const polys = state.objects.map((item) => pixels(item.points));
+      for (let index = polys.length - 1; index >= 0; index -= 1) {
+        if (inside(point, polys[index])) return index;
+      }
+      return -1;
+    }
+    function hitVertex(point) {
+      if (state.selected < 0) return -1;
+      const poly = pixels(state.objects[state.selected].points);
+      if (poly.length > 400) return -1;
+      for (let index = 0; index < poly.length; index += 1) {
+        const dx = poly[index][0] - point[0];
+        const dy = poly[index][1] - point[1];
+        if (dx * dx + dy * dy < (8 / state.scale) ** 2) return index;
+      }
+      return -1;
+    }
+    function hitEdge(point) {
+      if (state.selected < 0 || state.draft.length) return null;
+      const poly = pixels(state.objects[state.selected].points);
+      if (poly.length > 400) return null;
+      const limit = 8 / state.scale;
+      let best = null;
+      for (let index = 0; index < poly.length; index += 1) {
+        const start = poly[index];
+        const end = poly[(index + 1) % poly.length];
+        const dx = end[0] - start[0];
+        const dy = end[1] - start[1];
+        const length = dx * dx + dy * dy || 1;
+        let t = ((point[0] - start[0]) * dx + (point[1] - start[1]) * dy) / length;
+        t = Math.min(1, Math.max(0, t));
+        const x = start[0] + dx * t;
+        const y = start[1] + dy * t;
+        const dist = Math.hypot(x - point[0], y - point[1]);
+        if (dist <= limit && (best === null || dist < best.dist)) {
+          best = { index, dist, t, point: [x, y] };
+        }
+      }
+      if (!best || best.t < 0.05 || best.t > 0.95) return null;
+      return best;
+    }
+
+    function sameInstance(left, right) {
+      return left && right && left.id != null && right.id != null && left.id === right.id && left.cls === right.cls;
+    }
+    function instanceIndexes(index) {
+      const item = state.objects[index];
+      if (!item || item.id == null) return index >= 0 ? [index] : [];
+      return state.objects
+        .map((object, objectIndex) => sameInstance(object, item) ? objectIndex : -1)
+        .filter((objectIndex) => objectIndex >= 0);
+    }
+    function selectOnly(index) {
+      state.selected = index;
+      state.group = index >= 0 ? new Set([index]) : new Set();
+      renderAttrPanel();
+    }
+    function toggleGroup(index) {
+      const next = new Set(state.group);
+      if (next.has(index)) {
+        if (next.size === 1) return;
+        next.delete(index);
+      } else {
+        next.add(index);
+      }
+      state.group = next;
+      if (!next.has(state.selected)) state.selected = [...next][0];
+      state.classId = state.objects[state.selected].cls;
+      renderClasses();
+      renderInstances();
+      renderAttrPanel();
+      draw();
+      setStatus(next.size > 1 ? `已选 ${next.size} 个区域，可标为同一实例` : "已选 1 个区域");
+    }
+    function drawPoly(points, color, close) {
+      if (!points.length) return;
+      ctx.beginPath();
+      ctx.moveTo(points[0][0] * state.scale + state.ox, points[0][1] * state.scale + state.oy);
+      for (let index = 1; index < points.length; index += 1) {
+        ctx.lineTo(points[index][0] * state.scale + state.ox, points[index][1] * state.scale + state.oy);
+      }
+      if (close) ctx.closePath();
+      ctx.fillStyle = color + "55";
+      if (close) ctx.fill();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    function drawInstanceBoxes() {
+      if (state.hideBoxes || !state.image.naturalWidth) return;
+      (state.instanceBoxes || []).forEach((item) => {
+        if (item.id == null || item.parts < 2 || !item.bbox) return;
+        const [minX, minY, maxX, maxY] = item.bbox;
+        const left = minX * state.image.naturalWidth * state.scale + state.ox;
+        const top = minY * state.image.naturalHeight * state.scale + state.oy;
+        const boxWidth = (maxX - minX) * state.image.naturalWidth * state.scale;
+        const boxHeight = (maxY - minY) * state.image.naturalHeight * state.scale;
+        ctx.save();
+        ctx.setLineDash([8, 4]);
+        ctx.strokeStyle = colorOf(item.cls);
+        ctx.lineWidth = 1;
+        ctx.strokeRect(left, top, boxWidth, boxHeight);
+        ctx.restore();
+      });
+    }
+    function draw() {
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      ctx.clearRect(0, 0, width, height);
+      if (!state.image.naturalWidth) return;
+      ctx.drawImage(
+        state.image,
+        state.ox,
+        state.oy,
+        state.image.naturalWidth * state.scale,
+        state.image.naturalHeight * state.scale,
+      );
+      state.objects.forEach((item, index) => {
+        const dragging = state.drag && state.drag.kind === "move" && state.drag.index === index;
+        if (state.hideBoxes && !dragging) return;
+        const poly = pixels(item.points);
+        drawPoly(poly, colorOf(item.cls), true);
+        const selectedObject = state.selected >= 0 ? state.objects[state.selected] : null;
+        if (item.id != null && poly.length) {
+          if (sameInstance(item, selectedObject)) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.moveTo(poly[0][0] * state.scale + state.ox, poly[0][1] * state.scale + state.oy);
+            for (let pointIndex = 1; pointIndex < poly.length; pointIndex += 1) {
+              ctx.lineTo(poly[pointIndex][0] * state.scale + state.ox, poly[pointIndex][1] * state.scale + state.oy);
+            }
+            ctx.closePath();
+            ctx.setLineDash([6, 4]);
+            ctx.strokeStyle = "#ffffff";
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            ctx.restore();
+          }
+          const centerX = poly.reduce((sum, point) => sum + point[0], 0) / poly.length;
+          const centerY = poly.reduce((sum, point) => sum + point[1], 0) / poly.length;
+          ctx.fillStyle = "#ffffff";
+          ctx.font = "12px sans-serif";
+          ctx.fillText("#" + item.id, centerX * state.scale + state.ox + 4, centerY * state.scale + state.oy);
+        }
+        if (state.group.has(index) && poly.length) {
+          ctx.beginPath();
+          ctx.moveTo(poly[0][0] * state.scale + state.ox, poly[0][1] * state.scale + state.oy);
+          for (let pointIndex = 1; pointIndex < poly.length; pointIndex += 1) {
+            ctx.lineTo(poly[pointIndex][0] * state.scale + state.ox, poly[pointIndex][1] * state.scale + state.oy);
+          }
+          ctx.closePath();
+          ctx.strokeStyle = index === state.selected ? "#ffffff" : "#93c5fd";
+          ctx.lineWidth = 3;
+          ctx.stroke();
+        }
+        if (index === state.selected && poly.length <= 400) {
+          const box = state.eraseBox;
+          const x0 = box ? Math.min(box.x, box.x2) : 0;
+          const y0 = box ? Math.min(box.y, box.y2) : 0;
+          const x1 = box ? Math.max(box.x, box.x2) : 0;
+          const y1 = box ? Math.max(box.y, box.y2) : 0;
+          poly.forEach((point) => {
+            const marked = box && point[0] >= x0 && point[0] <= x1 && point[1] >= y0 && point[1] <= y1;
+            ctx.fillStyle = marked ? "#dc2626" : "#fff";
+            ctx.beginPath();
+            ctx.arc(point[0] * state.scale + state.ox, point[1] * state.scale + state.oy, marked ? 5 : 4, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          });
+        }
+      });
+      if (state.draft.length) {
+        const points = state.draft.map((point) => [
+          point[0] * state.image.naturalWidth,
+          point[1] * state.image.naturalHeight,
+        ]);
+        if (state.cursor) points.push(state.cursor);
+        drawPoly(points, colorOf(state.classId), false);
+      }
+      drawInstanceBoxes();
+      if (state.eraseBox) {
+        const left = Math.min(state.eraseBox.x, state.eraseBox.x2) * state.scale + state.ox;
+        const top = Math.min(state.eraseBox.y, state.eraseBox.y2) * state.scale + state.oy;
+        const boxWidth = Math.abs(state.eraseBox.x2 - state.eraseBox.x) * state.scale;
+        const boxHeight = Math.abs(state.eraseBox.y2 - state.eraseBox.y) * state.scale;
+        ctx.fillStyle = "rgba(220, 38, 38, 0.28)";
+        ctx.strokeStyle = "#dc2626";
+        ctx.lineWidth = 1;
+        ctx.fillRect(left, top, boxWidth, boxHeight);
+        ctx.strokeRect(left, top, boxWidth, boxHeight);
+      }
+      if (!state.hideBoxes && state.edgeHover && state.selected >= 0) {
+        ctx.beginPath();
+        ctx.arc(
+          state.edgeHover[0] * state.scale + state.ox,
+          state.edgeHover[1] * state.scale + state.oy,
+          5,
+          0,
+          Math.PI * 2,
+        );
+        ctx.fillStyle = "#ffffff";
+        ctx.fill();
+        ctx.strokeStyle = colorOf(state.objects[state.selected].cls);
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+    }
+
+    function renderClasses() {
+      const box = document.getElementById("classes");
+      box.innerHTML = "";
+      state.names.forEach((item) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = item.id === state.classId ? "active" : "";
+        button.innerHTML = `<span class="swatch" style="background:${colorOf(item.id)}"></span>${item.name}`;
+        button.onclick = () => {
+          state.classId = item.id;
+          if (state.selected >= 0) {
+            remember();
+            instanceIndexes(state.selected).forEach((objectIndex) => {
+              state.objects[objectIndex].cls = item.id;
+            });
+            markDirty();
+          }
+          renderClasses();
+          renderInstances();
+          draw();
+        };
+        box.appendChild(button);
+      });
+    }
+    function renderInstances() {
+      const box = document.getElementById("instances");
+      box.innerHTML = "";
+      state.objects.forEach((item, index) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        const selectedObject = state.selected >= 0 ? state.objects[state.selected] : null;
+        const linked = sameInstance(item, selectedObject) && index !== state.selected;
+        button.className = index === state.selected ? "active" : (state.group.has(index) ? "grouped" : (linked ? "instance" : ""));
+        const instance = item.id == null ? "" : ` · 实例 ${item.id}`;
+        button.innerHTML = `${index + 1}. ${nameOf(item.cls)}${instance}  ${item.points.length} 点${attrTags(item)}`;
+        button.onclick = (event) => {
+          if (event.shiftKey) {
+            toggleGroup(index);
+            return;
+          }
+          selectOnly(index);
+          state.classId = item.cls;
+          renderClasses();
+          renderInstances();
+          renderAttrPanel();
+          draw();
+        };
+        box.appendChild(button);
+      });
+      renderAttrPanel();
+    }
+    function renderList() {
+      const filter = document.getElementById("filter").value;
+      const query = document.getElementById("query").value.trim();
+      state.view = state.images.filter((item) => {
+        if (filter === "empty" && !item.empty) return false;
+        if (filter === "labeled" && item.empty) return false;
+        if (filter === "needs_review" && !item.needs_review) return false;
+        if (filter === "defect" && !item.has_damage && !item.has_deformed) return false;
+        if (filter === "rare" && !item.has_rare) return false;
+        return !query || item.name.includes(query);
+      });
+      if (state.index >= state.view.length) state.index = Math.max(0, state.view.length - 1);
+      const list = document.getElementById("list");
+      list.innerHTML = "";
+      state.view.forEach((item, index) => {
+        const line = document.createElement("div");
+        line.className = "rowline";
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.checked = state.chosen.has(item.name);
+        checkbox.onclick = (event) => event.stopPropagation();
+        checkbox.onchange = () => {
+          if (checkbox.checked) state.chosen.add(item.name);
+          else state.chosen.delete(item.name);
+          renderChosen();
+        };
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "row" + (index === state.index ? " current" : "");
+        const baseSummary = item.empty ? "空标注" : (state.v2Schema ? `${item.count} 个包裹` : item.classes.map(nameOf).join(" "));
+        const v2Badges = [];
+        if (state.v2Schema && item.review_count > 0) v2Badges.push(`待审${item.review_count}`);
+        if (state.v2Schema && item.has_damage) v2Badges.push("破损");
+        if (state.v2Schema && item.has_deformed) v2Badges.push("变形");
+        if (state.v2Schema && item.has_rare) v2Badges.push("稀有");
+        const summary = v2Badges.length ? `${baseSummary} · ${v2Badges.join("/")}` : baseSummary;
+        button.innerHTML = `${item.name}<small>${summary}</small>`;
+        button.onclick = () => goto(index);
+        line.append(checkbox, button);
+        list.appendChild(line);
+      });
+      const current = list.querySelector(".current");
+      if (current) current.scrollIntoView({ block: "nearest" });
+      document.getElementById("position").textContent = state.view.length
+        ? `${state.index + 1} / ${state.view.length}`
+        : "0 / 0";
+      renderChosen();
+    }
+    function renderChosen() {
+      document.getElementById("chosenCount").textContent = `已选 ${state.chosen.size}`;
+    }
+    function renderTargetDatasets() {
+      const select = document.getElementById("targetDataset");
+      const current = select.value;
+      select.innerHTML = "";
+      state.datasets.forEach((item) => {
+        const option = document.createElement("option");
+        option.value = item.id;
+        option.textContent = item.name;
+        select.appendChild(option);
+      });
+      if ([...select.options].some((option) => option.value === current)) select.value = current;
+    }
+    function datasetQuery() {
+      return "dataset=" + encodeURIComponent(state.dataset);
+    }
+    function renderDatasetSelect(datasets) {
+      const select = document.getElementById("dataset");
+      const groups = new Map();
+      datasets.forEach((item) => {
+        const key = item.group || "";
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(item);
+      });
+      select.innerHTML = "";
+      groups.forEach((items, key) => {
+        const parent = key ? document.createElement("optgroup") : select;
+        if (key) {
+          parent.label = key;
+          select.appendChild(parent);
+        }
+        items.forEach((item) => {
+          const option = document.createElement("option");
+          option.value = item.id;
+          option.textContent = item.name;
+          option.title = item.id;
+          parent.appendChild(option);
+        });
+      });
+      select.value = state.dataset;
+    }
+    function renderSplitSelect(splits) {
+      const select = document.getElementById("split");
+      const labels = { train: "训练集", val: "验证集", test: "测试集" };
+      select.innerHTML = "";
+      splits.forEach((split) => {
+        const option = document.createElement("option");
+        option.value = split;
+        option.textContent = labels[split] || split;
+        select.appendChild(option);
+      });
+      const keep = splits.includes(state.split) ? state.split : (splits.includes("train") ? "train" : splits[0]);
+      if (keep) select.value = keep;
+      state.split = select.value || "train";
+    }
+    async function applyMeta(dataset) {
+      const query = dataset ? "?dataset=" + encodeURIComponent(dataset) : "";
+      const response = await fetch("/api/meta" + query);
+      const payload = await response.json();
+      if (!response.ok) {
+        setStatus(payload.error || "数据集不可用");
+        return false;
+      }
+      state.dataset = payload.current;
+      state.datasets = payload.datasets;
+      state.names = payload.names;
+      state.instanceAttrs = Array.isArray(payload.attributes) ? payload.attributes : [];
+      state.v2Schema = Array.isArray(payload.v2_schema) ? payload.v2_schema : null;
+      renderTargetDatasets();
+      if (!state.names.some((item) => item.id === state.classId) && state.names.length) {
+        state.classId = state.names[0].id;
+      }
+      renderDatasetSelect(payload.datasets);
+      renderSplitSelect(payload.splits);
+      renderClasses();
+      return true;
+    }
+    async function loadSplit() {
+      if (state.dirty && !(await save())) {
+        document.getElementById("split").value = state.split;
+        return;
+      }
+      state.split = document.getElementById("split").value;
+      state.chosen.clear();
+      const split = state.split;
+      const response = await fetch("/api/images?" + datasetQuery() + "&split=" + encodeURIComponent(split));
+      const payload = await response.json();
+      state.images = payload.images;
+      state.index = 0;
+      renderList();
+      await loadCurrent();
+    }
+    async function loadCurrent() {
+      const item = state.view[state.index];
+      state.draft = [];
+      state.eraseBox = null;
+      selectOnly(-1);
+      state.undo = [];
+      state.dirty = false;
+      setStatus("未修改");
+      renderList();
+      if (!item) {
+        state.objects = [];
+        state.image = new Image();
+        renderInstances();
+        draw();
+        return;
+      }
+      const split = state.split;
+      const query = datasetQuery() + "&split=" + encodeURIComponent(split) + "&name=" + encodeURIComponent(item.name);
+      const label = await fetch("/api/label?" + query);
+      state.objects = (await label.json()).objects;
+      const meta = await fetch("/api/instances?" + query);
+      state.instanceBoxes = meta.ok ? (await meta.json()).instances : [];
+      renderInstances();
+      renderAttrPanel();
+      await new Promise((resolve) => {
+        state.image = new Image();
+        state.image.onload = () => { fit(); draw(); resolve(); };
+        state.image.src = "/img?" + datasetQuery() + "&split=" + encodeURIComponent(split) + "&name=" + encodeURIComponent(item.name);
+      });
+    }
+    async function save() {
+      const item = state.view[state.index];
+      if (!item) return true;
+      const split = state.split;
+      const response = await fetch("/api/label", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dataset: state.dataset, split, name: item.name, objects: state.objects }),
+      });
+      if (!response.ok) {
+        setStatus("保存失败");
+        return false;
+      }
+      item.empty = state.objects.length === 0;
+      item.count = state.objects.length;
+      item.classes = state.objects.map((object) => object.cls);
+      if (state.v2Schema) {
+        let revCnt = 0;
+        let hasDmg = false;
+        let hasDef = false;
+        let hasRare = false;
+        state.objects.forEach((o) => {
+          const v = o.v2 || defaultV2();
+          if (v.needs_review) revCnt += 1;
+          if (v.damage) hasDmg = true;
+          if (v.deformed) hasDef = true;
+          if (RARE_PKG.has(v.package_type) || RARE_MAT.has(v.material_type)) hasRare = true;
+        });
+        item.review_count = revCnt;
+        item.needs_review = revCnt > 0;
+        item.has_damage = hasDmg;
+        item.has_deformed = hasDef;
+        item.has_rare = hasRare;
+      }
+      state.dirty = false;
+      setStatus("已保存");
+      renderList();
+      await refreshInstanceBoxes();
+      return true;
+    }
+    async function goto(index) {
+      if (index < 0 || index >= state.view.length || index === state.index) return;
+      if (state.dirty && !(await save())) return;
+      state.index = index;
+      await loadCurrent();
+    }
+    function closeDraft() {
+      if (state.draft.length < 3) return;
+      remember();
+      const created = { cls: state.classId, points: state.draft };
+      if (state.v2Schema) {
+        created.v2 = defaultV2();
+      } else {
+        state.instanceAttrs.forEach((key) => {
+          created[key] = false;
+        });
+      }
+      state.objects.push(created);
+      selectOnly(state.objects.length - 1);
+      state.draft = [];
+      state.cursor = null;
+      markDirty();
+      renderInstances();
+      draw();
+    }
+    function pointSegmentDistance(point, start, end) {
+      const dx = end[0] - start[0];
+      const dy = end[1] - start[1];
+      const length = Math.hypot(dx, dy);
+      if (length < 1e-6) return Math.hypot(point[0] - start[0], point[1] - start[1]);
+      return Math.abs(dy * point[0] - dx * point[1] + end[0] * start[1] - end[1] * start[0]) / length;
+    }
+    function simplifyClosed(points, epsilon) {
+      const poly = points.map((point) => point.slice());
+      let changed = true;
+      while (changed && poly.length > 3) {
+        changed = false;
+        let best = -1;
+        let bestDist = Infinity;
+        for (let index = 0; index < poly.length; index += 1) {
+          const prev = poly[(index - 1 + poly.length) % poly.length];
+          const next = poly[(index + 1) % poly.length];
+          const dist = pointSegmentDistance(poly[index], prev, next);
+          if (dist < bestDist) {
+            bestDist = dist;
+            best = index;
+          }
+        }
+        if (best >= 0 && bestDist <= epsilon) {
+          poly.splice(best, 1);
+          changed = true;
+        }
+      }
+      return poly;
+    }
+    function setMode(mode) {
+      state.mode = mode;
+      state.draft = [];
+      state.cursor = null;
+      state.eraseBox = null;
+      document.getElementById("modePoly").classList.toggle("active", mode === "poly");
+      document.getElementById("modeRect").classList.toggle("active", mode === "rect");
+      document.getElementById("modeMove").classList.toggle("active", mode === "move");
+      document.getElementById("modeErase").classList.toggle("active", mode === "erase");
+      draw();
+    }
+    function clampShift(points, dx, dy) {
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      points.forEach((point) => {
+        minX = Math.min(minX, point[0]);
+        minY = Math.min(minY, point[1]);
+        maxX = Math.max(maxX, point[0]);
+        maxY = Math.max(maxY, point[1]);
+      });
+      const nextX = Math.min(Math.max(dx, -minX), 1 - maxX);
+      const nextY = Math.min(Math.max(dy, -minY), 1 - maxY);
+      return points.map((point) => [point[0] + nextX, point[1] + nextY]);
+    }
+    function nudgeSelected(dx, dy) {
+      if (state.selected < 0 || state.draft.length || !state.image.naturalWidth) return;
+      const points = state.objects[state.selected].points;
+      const next = clampShift(points, dx / state.image.naturalWidth, dy / state.image.naturalHeight);
+      const same = next.every((point, index) => point[0] === points[index][0] && point[1] === points[index][1]);
+      if (same) return;
+      remember();
+      state.objects[state.selected].points = next;
+      markDirty();
+      draw();
+    }
+    function toggleHide() {
+      state.hideBoxes = !state.hideBoxes;
+      const button = document.getElementById("hideBoxes");
+      button.classList.toggle("active", state.hideBoxes);
+      button.textContent = state.hideBoxes ? "显示选框" : "隐藏选框";
+      setStatus(state.hideBoxes ? "已隐藏选框" : "已显示选框");
+      draw();
+    }
+    function deleteBoxedPoints() {
+      const box = state.eraseBox;
+      state.eraseBox = null;
+      if (!box || state.selected < 0) {
+        setStatus("先选中轮廓");
+        draw();
+        return;
+      }
+      const x0 = Math.min(box.x, box.x2);
+      const y0 = Math.min(box.y, box.y2);
+      const x1 = Math.max(box.x, box.x2);
+      const y1 = Math.max(box.y, box.y2);
+      if (x1 - x0 < 4 && y1 - y0 < 4) {
+        draw();
+        return;
+      }
+      const kept = [];
+      let removed = 0;
+      pixels(state.objects[state.selected].points).forEach((point) => {
+        if (point[0] >= x0 && point[0] <= x1 && point[1] >= y0 && point[1] <= y1) removed += 1;
+        else kept.push(normalized(point));
+      });
+      if (removed === 0) {
+        setStatus("框内没有顶点");
+        draw();
+        return;
+      }
+      if (kept.length < 3) {
+        setStatus("至少保留 3 个点");
+        draw();
+        return;
+      }
+      remember();
+      state.objects[state.selected].points = kept;
+      markDirty();
+      setStatus(`删除 ${removed} 个点，剩余 ${kept.length}`);
+      renderInstances();
+      draw();
+    }
+
+    document.getElementById("modePoly").onclick = () => setMode("poly");
+    document.getElementById("modeRect").onclick = () => setMode("rect");
+    document.getElementById("modeMove").onclick = () => setMode("move");
+    document.getElementById("modeErase").onclick = () => setMode("erase");
+    document.getElementById("hideBoxes").onclick = () => toggleHide();
+    document.getElementById("simplify").onclick = () => {
+      if (state.selected < 0) {
+        setStatus("先选中轮廓");
+        return;
+      }
+      const before = state.objects[state.selected].points.length;
+      const simple = simplifyClosed(pixels(state.objects[state.selected].points), 8);
+      if (simple.length >= before) {
+        setStatus(`${before} 个点已经比较疏，没有再删`);
+        return;
+      }
+      remember();
+      state.objects[state.selected].points = simple.map(normalized);
+      markDirty();
+      setStatus(`${before} 个点简化为 ${simple.length} 个`);
+      renderInstances();
+      draw();
+    };
+    function duplicateSelected() {
+      if (state.selected < 0 || !state.image.naturalWidth) {
+        setStatus("先选中轮廓");
+        return;
+      }
+      const source = state.objects[state.selected];
+      const shiftX = 24 / state.image.naturalWidth;
+      const shiftY = 24 / state.image.naturalHeight;
+      let points = source.points.map((point) => [point[0] + shiftX, point[1] + shiftY]);
+      const overflowX = Math.max(0, ...points.map((point) => point[0] - 1));
+      const overflowY = Math.max(0, ...points.map((point) => point[1] - 1));
+      points = points.map((point) => [
+        Math.min(1, Math.max(0, point[0] - overflowX)),
+        Math.min(1, Math.max(0, point[1] - overflowY)),
+      ]);
+      remember();
+      const dup = { cls: source.cls, points };
+      if (state.v2Schema) dup.v2 = source.v2 ? { ...source.v2 } : defaultV2();
+      state.objects.push(dup);
+      selectOnly(state.objects.length - 1);
+      state.classId = source.cls;
+      markDirty();
+      setStatus("已复制，向右下偏移了一点");
+      renderClasses();
+      renderInstances();
+      draw();
+    }
+    async function refreshInstanceBoxes() {
+      const item = state.view[state.index];
+      if (!item || !state.image.naturalWidth) {
+        state.instanceBoxes = [];
+        return;
+      }
+      const response = await fetch("/api/instances", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          dataset: state.dataset,
+          split: state.split,
+          name: item.name,
+          objects: state.objects,
+          width: state.image.naturalWidth,
+          height: state.image.naturalHeight,
+        }),
+      });
+      state.instanceBoxes = response.ok ? (await response.json()).instances : [];
+    }
+    function nextInstanceId() {
+      let maxId = 0;
+      state.objects.forEach((item) => {
+        if (Number.isInteger(item.id) && item.id > maxId) maxId = item.id;
+      });
+      return maxId + 1;
+    }
+    function bindSelected() {
+      if (state.draft.length) {
+        setStatus("先完成或取消正在画的轮廓");
+        return;
+      }
+      const indexes = [...state.group].filter((index) => index >= 0 && index < state.objects.length);
+      if (indexes.length < 2) {
+        setStatus("按住 Shift 再点选至少一个区域");
+        return;
+      }
+      const primary = indexes.includes(state.selected) ? state.selected : indexes[0];
+      const classId = state.objects[primary].cls;
+      let instanceId = Number.isInteger(state.objects[primary].id) ? state.objects[primary].id : null;
+      if (instanceId == null) {
+        const found = indexes.find((index) => Number.isInteger(state.objects[index].id));
+        instanceId = found == null ? nextInstanceId() : state.objects[found].id;
+      }
+      remember();
+      indexes.forEach((index) => {
+        state.objects[index].cls = classId;
+        state.objects[index].id = instanceId;
+      });
+      state.classId = classId;
+      markDirty();
+      setStatus(`已标为 ${nameOf(classId)} 实例 ${instanceId}，共 ${indexes.length} 块`);
+      renderClasses();
+      renderInstances();
+      refreshInstanceBoxes().then(draw);
+    }
+    function splitSelected() {
+      const indexes = [...state.group].filter((index) => index >= 0 && index < state.objects.length);
+      const keys = new Set();
+      indexes.forEach((index) => {
+        const item = state.objects[index];
+        if (item.id == null) return;
+        keys.add(item.cls + ":" + item.id);
+      });
+      if (!keys.size) {
+        setStatus("选中的区域没有实例号");
+        return;
+      }
+      remember();
+      let cleared = 0;
+      state.objects.forEach((item) => {
+        if (item.id != null && keys.has(item.cls + ":" + item.id)) {
+          item.id = null;
+          cleared += 1;
+        }
+      });
+      markDirty();
+      setStatus(`已拆开 ${cleared} 块轮廓`);
+      renderInstances();
+      refreshInstanceBoxes().then(draw);
+    }
+    document.getElementById("merge").onclick = () => bindSelected();
+    document.getElementById("split").onclick = () => splitSelected();
+    document.getElementById("duplicate").onclick = () => duplicateSelected();
+    document.getElementById("remove").onclick = () => {
+      if (state.selected < 0) return;
+      remember();
+      state.objects.splice(state.selected, 1);
+      selectOnly(-1);
+      markDirty();
+      renderInstances();
+      draw();
+    };
+    document.getElementById("clear").onclick = () => {
+      if (!state.objects.length && !state.draft.length) return;
+      remember();
+      state.objects = [];
+      state.draft = [];
+      selectOnly(-1);
+      markDirty();
+      renderInstances();
+      draw();
+    };
+    async function postJson(url, body) {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || "请求失败");
+      return payload;
+    }
+    async function refreshDatasets() {
+      const current = state.dataset;
+      if (await applyMeta(current)) {
+        document.getElementById("dataset").value = current;
+      }
+    }
+    document.getElementById("copyDataset").onclick = async () => {
+      const name = window.prompt("新数据集名称（复制图片和标注，源数据集不变）");
+      if (!name) return;
+      if (state.dirty && !(await save())) return;
+      try {
+        const payload = await postJson("/api/dataset/copy", { source: state.dataset, name });
+        await refreshDatasets();
+        setStatus(`已复制为 ${payload.id}`);
+      } catch (error) {
+        setStatus(error.message);
+      }
+    };
+    document.getElementById("selectVisible").onclick = () => {
+      state.view.forEach((item) => state.chosen.add(item.name));
+      renderList();
+    };
+    document.getElementById("clearChosen").onclick = () => {
+      state.chosen.clear();
+      renderList();
+    };
+    document.getElementById("pick").onclick = async () => {
+      const names = [...state.chosen];
+      if (!names.length) {
+        setStatus("先勾选要拣选的图片");
+        return;
+      }
+      const typed = document.getElementById("newDataset").value.trim();
+      const target = typed || document.getElementById("targetDataset").value;
+      const targetSplit = document.getElementById("targetSplit").value;
+      if (!target) {
+        setStatus("选择或填写目标数据集");
+        return;
+      }
+      if (state.dirty && !(await save())) return;
+      try {
+        const payload = await postJson("/api/dataset/pick", {
+          source: state.dataset,
+          split: state.split,
+          names,
+          target,
+          target_split: targetSplit,
+        });
+        document.getElementById("newDataset").value = "";
+        await refreshDatasets();
+        const skipped = payload.skipped.length ? `，跳过同名 ${payload.skipped.length}` : "";
+        setStatus(`已拣选 ${payload.copied.length} 张到 ${payload.target}/${payload.split}${skipped}`);
+      } catch (error) {
+        setStatus(error.message);
+      }
+    };
+    document.getElementById("removeChosen").onclick = async () => {
+      const names = [...state.chosen];
+      if (!names.length) {
+        setStatus("先勾选要剔除的图片");
+        return;
+      }
+      if (!window.confirm(`从 ${state.dataset} / ${state.split} 删除 ${names.length} 张图片和标注？`)) return;
+      const current = state.view[state.index];
+      const removesCurrent = current && names.includes(current.name);
+      if (state.dirty && !removesCurrent && !(await save())) return;
+      try {
+        const payload = await postJson("/api/dataset/remove", {
+          dataset: state.dataset,
+          split: state.split,
+          names,
+        });
+        const stay = removesCurrent ? "" : (current ? current.name : "");
+        state.chosen.clear();
+        state.dirty = false;
+        const response = await fetch("/api/images?" + datasetQuery() + "&split=" + encodeURIComponent(state.split));
+        state.images = (await response.json()).images;
+        renderList();
+        const nextIndex = state.view.findIndex((item) => item.name === stay);
+        state.index = nextIndex >= 0 ? nextIndex : Math.min(state.index, Math.max(0, state.view.length - 1));
+        await loadCurrent();
+        setStatus(`已剔除 ${payload.deleted.length} 张`);
+      } catch (error) {
+        setStatus(error.message);
+      }
+    };
+    document.getElementById("save").onclick = () => save();
+    document.getElementById("exportCvat").onclick = async () => {
+      if (state.dirty && !(await save())) return;
+      setStatus("正在导出 CVAT XML...");
+      const resp = await fetch("/api/export_cvat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dataset: state.dataset, split: state.split, filename: "annotations_reviewed.xml" }),
+      });
+      const payload = await resp.json();
+      if (!resp.ok) {
+        setStatus("导出失败: " + (payload.error || resp.status));
+        return;
+      }
+      setStatus(`已导出 ${payload.images} 图 / ${payload.instances} 实例 → annotations_reviewed.xml`);
+    };
+    document.getElementById("prev").onclick = () => goto(state.index - 1);
+    document.getElementById("next").onclick = () => goto(state.index + 1);
+    let queryTimer = 0;
+    async function resetView() {
+      if (state.dirty && !(await save())) return;
+      state.index = 0;
+      renderList();
+      await loadCurrent();
+    }
+    document.getElementById("dataset").onchange = async () => {
+      const select = document.getElementById("dataset");
+      const next = select.value;
+      if (next === state.dataset) return;
+      if (state.dirty && !(await save())) {
+        select.value = state.dataset;
+        return;
+      }
+      const previousSplit = state.split;
+      const previousIndex = state.index;
+      state.split = "train";
+      state.index = 0;
+      if (!(await applyMeta(next))) {
+        select.value = state.dataset;
+        state.split = previousSplit;
+        state.index = previousIndex;
+        return;
+      }
+      await loadSplit();
+    };
+    document.getElementById("split").onchange = () => loadSplit();
+    document.getElementById("filter").onchange = () => resetView();
+    document.getElementById("query").oninput = () => {
+      clearTimeout(queryTimer);
+      queryTimer = setTimeout(() => resetView(), 200);
+    };
+
+    canvas.addEventListener("mousedown", (event) => {
+      const point = pointer(event);
+      const imagePoint = toImage(point[0], point[1]);
+      state.moved = false;
+      if (state.space || event.button === 1) {
+        state.drag = { kind: "pan", x: point[0], y: point[1], ox: state.ox, oy: state.oy };
+        return;
+      }
+      if (event.button !== 0 || !state.image.naturalWidth) return;
+      if (event.shiftKey && state.mode === "poly" && !state.draft.length) return;
+      if (state.mode === "rect") {
+        state.drag = { kind: "rect", x: imagePoint[0], y: imagePoint[1] };
+        return;
+      }
+      if (state.mode === "erase") {
+        if (state.selected < 0) {
+          setStatus("先选中轮廓");
+          return;
+        }
+        state.drag = { kind: "erase", x: imagePoint[0], y: imagePoint[1] };
+        state.eraseBox = { x: imagePoint[0], y: imagePoint[1], x2: imagePoint[0], y2: imagePoint[1] };
+        return;
+      }
+      if (state.mode === "move") {
+        const hit = state.hideBoxes ? -1 : hitObject(imagePoint);
+        if (hit < 0) {
+          setStatus(state.hideBoxes ? "先显示选框" : "点中要挪动的轮廓");
+          return;
+        }
+        selectOnly(hit);
+        state.classId = state.objects[hit].cls;
+        renderClasses();
+        renderInstances();
+        state.drag = {
+          kind: "move",
+          index: hit,
+          x: imagePoint[0],
+          y: imagePoint[1],
+          points: state.objects[hit].points.map((point) => point.slice()),
+          remembered: false,
+        };
+        return;
+      }
+      const vertex = hitVertex(imagePoint);
+      if (vertex >= 0) {
+        remember();
+        state.moved = true;
+        state.drag = { kind: "vertex", index: vertex };
+      }
+    });
+    window.addEventListener("mousemove", (event) => {
+      const point = pointer(event);
+      const imagePoint = toImage(point[0], point[1]);
+      if (state.drag) {
+        if (state.drag.kind === "move") {
+          const dx = imagePoint[0] - state.drag.x;
+          const dy = imagePoint[1] - state.drag.y;
+          if (dx * dx + dy * dy < 16) return;
+          state.moved = true;
+          if (!state.drag.remembered) {
+            remember();
+            state.drag.remembered = true;
+          }
+          state.objects[state.drag.index].points = clampShift(
+            state.drag.points,
+            dx / state.image.naturalWidth,
+            dy / state.image.naturalHeight,
+          );
+          markDirty();
+          canvas.style.cursor = "grabbing";
+          draw();
+          return;
+        }
+        state.moved = true;
+        if (state.drag.kind === "pan") {
+          state.ox = state.drag.ox + point[0] - state.drag.x;
+          state.oy = state.drag.oy + point[1] - state.drag.y;
+        } else if (state.drag.kind === "vertex") {
+          state.objects[state.selected].points[state.drag.index] = normalized(imagePoint);
+          markDirty();
+        } else if (state.drag.kind === "rect") {
+          state.cursor = imagePoint;
+          state.draft = [
+            normalized([state.drag.x, state.drag.y]),
+            normalized([imagePoint[0], state.drag.y]),
+            normalized(imagePoint),
+            normalized([state.drag.x, imagePoint[1]]),
+          ];
+        } else if (state.drag.kind === "erase") {
+          state.eraseBox = { x: state.drag.x, y: state.drag.y, x2: imagePoint[0], y2: imagePoint[1] };
+        }
+        draw();
+        return;
+      }
+      if (state.mode === "move") {
+        state.edgeHover = null;
+        canvas.style.cursor = !state.hideBoxes && hitObject(imagePoint) >= 0 ? "grab" : "crosshair";
+        draw();
+        return;
+      }
+      if (state.mode === "poly" && state.draft.length) {
+        state.cursor = imagePoint;
+        state.edgeHover = null;
+        draw();
+        return;
+      }
+      const edge = state.mode === "poly" ? hitEdge(imagePoint) : null;
+      state.edgeHover = edge ? edge.point : null;
+      canvas.style.cursor = edge ? "copy" : "crosshair";
+      draw();
+    });
+    window.addEventListener("mouseup", (event) => {
+      if (!state.drag) return;
+      const drag = state.drag;
+      state.drag = null;
+      if (drag.kind === "erase") {
+        deleteBoxedPoints();
+        return;
+      }
+      if (drag.kind === "rect") {
+        const point = toImage(...pointer(event));
+        const width = Math.abs(point[0] - drag.x);
+        const height = Math.abs(point[1] - drag.y);
+        state.draft = [];
+        state.cursor = null;
+        if (width > 8 && height > 8) {
+          remember();
+          const rectObj = {
+            cls: state.classId,
+            points: [
+              normalized([drag.x, drag.y]),
+              normalized([point[0], drag.y]),
+              normalized(point),
+              normalized([drag.x, point[1]]),
+            ],
+          };
+          if (state.v2Schema) rectObj.v2 = defaultV2();
+          state.objects.push(rectObj);
+          selectOnly(state.objects.length - 1);
+          markDirty();
+          renderInstances();
+        }
+        draw();
+      }
+      if (drag.kind === "vertex" || drag.kind === "move") renderInstances();
+    });
+    canvas.addEventListener("click", (event) => {
+      if (state.moved || state.mode !== "poly" || event.detail !== 1) return;
+      const imagePoint = toImage(...pointer(event));
+      if (imagePoint[0] < 0 || imagePoint[1] < 0
+        || imagePoint[0] > state.image.naturalWidth || imagePoint[1] > state.image.naturalHeight) return;
+      if (event.shiftKey && !state.draft.length) {
+        const picked = hitObject(imagePoint);
+        if (picked >= 0) toggleGroup(picked);
+        else setStatus("按住 Shift 点在要合并的区域上");
+        return;
+      }
+      if (state.draft.length >= 3) {
+        const first = pixels([state.draft[0]])[0];
+        const dx = first[0] - imagePoint[0];
+        const dy = first[1] - imagePoint[1];
+        if (dx * dx + dy * dy < (10 / state.scale) ** 2) {
+          closeDraft();
+          return;
+        }
+      }
+      if (!state.draft.length) {
+        const edge = hitEdge(imagePoint);
+        if (edge) {
+          remember();
+          state.objects[state.selected].points.splice(edge.index + 1, 0, normalized(edge.point));
+          state.edgeHover = null;
+          markDirty();
+          renderInstances();
+          draw();
+          return;
+        }
+        const hit = hitObject(imagePoint);
+        if (hit >= 0) {
+          selectOnly(hit);
+          state.classId = state.objects[hit].cls;
+          renderClasses();
+          renderInstances();
+          draw();
+          return;
+        }
+      }
+      state.draft.push(normalized(imagePoint));
+      draw();
+    });
+    canvas.addEventListener("dblclick", (event) => {
+      event.preventDefault();
+      closeDraft();
+    });
+    canvas.addEventListener("wheel", (event) => {
+      event.preventDefault();
+      const point = pointer(event);
+      const imagePoint = toImage(point[0], point[1]);
+      const factor = event.deltaY < 0 ? 1.12 : 1 / 1.12;
+      state.scale = Math.min(24, Math.max(0.05, state.scale * factor));
+      state.ox = point[0] - imagePoint[0] * state.scale;
+      state.oy = point[1] - imagePoint[1] * state.scale;
+      draw();
+    }, { passive: false });
+    canvas.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      if (!state.image.naturalWidth || state.draft.length) return;
+      const found = hitVertex(toImage(...pointer(event)));
+      if (found < 0) return;
+      const points = state.objects[state.selected].points;
+      if (points.length <= 3) {
+        setStatus("至少保留 3 个点");
+        return;
+      }
+      remember();
+      points.splice(found, 1);
+      state.edgeHover = null;
+      markDirty();
+      renderInstances();
+      draw();
+    });
+
+    window.addEventListener("keydown", (event) => {
+      if (event.code === "Space") state.space = true;
+      const typing = document.activeElement && (document.activeElement.tagName === "INPUT" || document.activeElement.tagName === "SELECT");
+      if (typing) return;
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        save();
+      } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "d") {
+        event.preventDefault();
+        duplicateSelected();
+      } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
+        event.preventDefault();
+        const previous = state.undo.pop();
+        if (previous) {
+          state.objects = JSON.parse(previous);
+          selectOnly(-1);
+          markDirty();
+          renderInstances();
+          draw();
+        }
+      } else if (!event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === "q") {
+        event.preventDefault();
+        markReviewedAndNext();
+      } else if (!event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === "h") {
+        event.preventDefault();
+        toggleHide();
+      } else if (event.key === "ArrowLeft" || event.key === "ArrowRight" || event.key === "ArrowUp" || event.key === "ArrowDown") {
+        if (state.selected < 0 || state.draft.length) return;
+        event.preventDefault();
+        const step = event.shiftKey ? 10 : 1;
+        if (event.key === "ArrowLeft") nudgeSelected(-step, 0);
+        else if (event.key === "ArrowRight") nudgeSelected(step, 0);
+        else if (event.key === "ArrowUp") nudgeSelected(0, -step);
+        else nudgeSelected(0, step);
+      } else if (event.key === "Enter") {
+        closeDraft();
+      } else if (event.key === "Escape") {
+        state.draft = [];
+        state.cursor = null;
+        draw();
+      } else if (event.key === "Backspace" && state.draft.length) {
+        state.draft.pop();
+        draw();
+      } else if (event.key === "Delete" || event.key === "Backspace") {
+        document.getElementById("remove").click();
+      } else if (event.key.toLowerCase() === "a") {
+        goto(state.index - 1);
+      } else if (event.key.toLowerCase() === "d") {
+        goto(state.index + 1);
+      } else if (event.key >= "1" && event.key <= "9") {
+        const next = state.names[Number(event.key) - 1];
+        if (next) {
+          state.classId = next.id;
+          if (state.selected >= 0) {
+            remember();
+            state.objects[state.selected].cls = next.id;
+            markDirty();
+          }
+          renderClasses();
+          renderInstances();
+          draw();
+        }
+      }
+    });
+    window.addEventListener("keyup", (event) => {
+      if (event.code === "Space") state.space = false;
+    });
+    window.addEventListener("resize", resize);
+
+  function clamp(value, lo, hi) {
+    return Math.min(hi, Math.max(lo, value));
+  }
+  function setupLayoutChrome() {
+    const root = document.documentElement;
+    const saved = localStorage.getItem("label-layout");
+    if (saved) {
+      try {
+        const layout = JSON.parse(saved);
+        if (layout.left) root.style.setProperty("--left-w", layout.left);
+        if (layout.right) root.style.setProperty("--right-w", layout.right);
+      } catch (_error) {
+        /* ignore */
+      }
+    }
+    function persistLayout() {
+      localStorage.setItem(
+        "label-layout",
+        JSON.stringify({
+          left: root.style.getPropertyValue("--left-w").trim() || getComputedStyle(root).getPropertyValue("--left-w").trim(),
+          right: root.style.getPropertyValue("--right-w").trim() || getComputedStyle(root).getPropertyValue("--right-w").trim(),
+        }),
+      );
+    }
+    function bindResize(handle, side) {
+      let dragging = false;
+      handle.addEventListener("mousedown", (event) => {
+        if (event.button !== 0) return;
+        dragging = true;
+        document.body.classList.add("layout-dragging");
+        event.preventDefault();
+      });
+      window.addEventListener("mousemove", (event) => {
+        if (!dragging) return;
+        if (side === "left") {
+          const width = clamp(event.clientX, 200, Math.min(520, window.innerWidth * 0.45));
+          root.style.setProperty("--left-w", `${width}px`);
+        } else {
+          const width = clamp(window.innerWidth - event.clientX, 200, Math.min(480, window.innerWidth * 0.45));
+          root.style.setProperty("--right-w", `${width}px`);
+        }
+      });
+      window.addEventListener("mouseup", () => {
+        if (!dragging) return;
+        dragging = false;
+        document.body.classList.remove("layout-dragging");
+        persistLayout();
+        resize();
+      });
+    }
+    bindResize(document.getElementById("resizeList"), "left");
+    bindResize(document.getElementById("resizeTools"), "right");
+    const helpBar = document.getElementById("helpBar");
+    document.getElementById("helpToggle").onclick = () => {
+      const open = helpBar.dataset.open === "true";
+      helpBar.dataset.open = open ? "false" : "true";
+    };
+    const datasetTools = document.getElementById("datasetTools");
+    const toolsOpen = localStorage.getItem("label-dataset-tools-open");
+    if (toolsOpen === "true") datasetTools.open = true;
+    datasetTools.addEventListener("toggle", () => {
+      localStorage.setItem("label-dataset-tools-open", datasetTools.open ? "true" : "false");
+    });
+  }
+
+    async function boot() {
+      setupLayoutChrome();
+      resize();
+      if (await applyMeta()) await loadSplit();
+    }
+    boot();
+  </script>
+</body>
+</html>
