@@ -28,7 +28,7 @@ def _make_4ch_conv(old_conv: nn.Conv2d) -> nn.Conv2d:
 
 
 class Stage2AttrNet(nn.Module):
-    """4-channel RGBM backbone with LayerNorm + Dropout + 5 attribute heads."""
+    """4-channel RGBM backbone with LayerNorm + Dropout + 3 attribute heads."""
 
     def __init__(
         self,
@@ -98,12 +98,10 @@ class Stage2AttrNet(nn.Module):
         self.drop = nn.Dropout(p=drop_rate)
         self.pkg_head = nn.Linear(self.feat_dim, NUM_PKG)
         self.mat_head = nn.Linear(self.feat_dim, NUM_MAT)
-        self.occ_head = nn.Linear(self.feat_dim, 1)
         self.dmg_head = nn.Linear(self.feat_dim, 1)
-        self.def_head = nn.Linear(self.feat_dim, 1)
 
     def head_modules(self) -> list[nn.Module]:
-        return [self.norm, self.drop, self.pkg_head, self.mat_head, self.occ_head, self.dmg_head, self.def_head]
+        return [self.norm, self.drop, self.pkg_head, self.mat_head, self.dmg_head]
 
     def param_groups(self, lr: float, backbone_lr_mult: float, weight_decay: float) -> list[dict]:
         """Differential LR groups: backbone trunk at lr * mult; stem + heads at lr."""
@@ -143,14 +141,12 @@ class Stage2AttrNet(nn.Module):
         return {
             "package_type": self.pkg_head(feat),
             "material_type": self.mat_head(feat),
-            "occluded": self.occ_head(feat).squeeze(-1),
             "damage": self.dmg_head(feat).squeeze(-1),
-            "deformed": self.def_head(feat).squeeze(-1),
         }
 
 
 class Stage2OnnxWrapper(nn.Module):
-    """Exports concatenated (B, 15) logits tensor: [pkg:5, mat:7, occ:1, dmg:1, def:1]."""
+    """Exports concatenated (B, 13) logits tensor: [pkg:5, mat:7, dmg:1]."""
 
     def __init__(self, model: Stage2AttrNet) -> None:
         super().__init__()
@@ -162,9 +158,7 @@ class Stage2OnnxWrapper(nn.Module):
             [
                 out["package_type"],
                 out["material_type"],
-                out["occluded"].unsqueeze(-1),
                 out["damage"].unsqueeze(-1),
-                out["deformed"].unsqueeze(-1),
             ],
             dim=-1,
         )

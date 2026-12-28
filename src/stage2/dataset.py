@@ -52,7 +52,7 @@ def compute_sample_weights(records: list[dict[str, Any]], max_weight: float = 8.
             rare_factors.append(math.sqrt((0.15 * n_total) / p_c))
         if m_c < 0.1 * n_total:
             rare_factors.append(math.sqrt((0.15 * n_total) / m_c))
-        for bk in ("damage", "deformed"):
+        for bk in BINARY_ATTRS:
             if attrs[bk]:
                 b_c = max(1, bin_cnt[bk])
                 rare_factors.append(math.sqrt((0.15 * n_total) / b_c))
@@ -111,8 +111,6 @@ class Stage2RGBMDataset(Dataset):
             "input": torch.from_numpy(crop),
             "package_type": torch.tensor(PKG_TO_IDX[attrs["package_type"]], dtype=torch.long),
             "material_type": torch.tensor(MAT_TO_IDX[attrs["material_type"]], dtype=torch.long),
-            "occluded": torch.tensor(1.0 if attrs["occluded"] else 0.0, dtype=torch.float32),
             "damage": torch.tensor(1.0 if attrs["damage"] else 0.0, dtype=torch.float32),
-            "deformed": torch.tensor(1.0 if attrs["deformed"] else 0.0, dtype=torch.float32),
             "idx": idx,
         }

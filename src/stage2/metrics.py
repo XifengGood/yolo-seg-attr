@@ -152,11 +152,9 @@ def evaluate_predictions(
         bin_m[bk] = compute_binary_metrics(targets[bk], probs)
 
     score = (
-        0.25 * pkg_m["macro_f1"]
-        + 0.25 * mat_m["macro_f1"]
-        + 0.20 * bin_m["occluded"]["f1_opt"]
-        + 0.15 * bin_m["damage"]["ap"]
-        + 0.15 * bin_m["deformed"]["ap"]
+        0.40 * pkg_m["macro_f1"]
+        + 0.40 * mat_m["macro_f1"]
+        + 0.20 * bin_m["damage"]["ap"]
     )
     return {
         "composite_score": round(float(score), 4),

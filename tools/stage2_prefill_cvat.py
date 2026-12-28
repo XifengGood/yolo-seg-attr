@@ -42,7 +42,7 @@ from src.stage2.schema import BINARY_ATTRS, MATERIAL_TYPES, PACKAGE_TYPES  # noq
 
 RARE_PKG = frozenset({"mail", "cylindrical", "irregular"})
 RARE_MAT = frozenset({"paper", "foam", "vacuum", "other"})
-ATTR_ORDER = ("package_type", "material_type", "damage", "deformed", "needs_review")
+ATTR_ORDER = ("package_type", "material_type", "damage", "needs_review")
 
 
 # ---------------------------------------------------------------------------
@@ -165,7 +165,6 @@ def cmd_pull(args: argparse.Namespace) -> None:
                 "material_type": raw_map["material_type"],
                 "occluded": bool(sh.get("occluded", False)),
                 "damage": parse_bool(raw_map.get("damage", "false")),
-                "deformed": parse_bool(raw_map.get("deformed", "false")),
                 "needs_review": parse_bool(raw_map.get("needs_review", "true")),
             }
             shapes_out.append({
@@ -233,15 +232,15 @@ def write_prefill_report(
         "",
         f"- Checkpoint: `{ckpt_path}`",
         f"- Inference time: **{elapsed:.1f}s** ({n_tot} instances)",
-        f"- Optimal thresholds: `occluded={opt_thresholds['occluded']:.2f}`, `damage={opt_thresholds['damage']:.2f}`, `deformed={opt_thresholds['deformed']:.2f}`",
+        f"- Optimal thresholds: `damage={opt_thresholds['damage']:.2f}`",
         f"- Triage thresholds: `pkg_conf<{args.pkg_conf_thr}`, `mat_conf<{args.mat_conf_thr}`, `margin<{args.margin_thr}`, "
-        f"`occ in [{args.occ_lo},{args.occ_hi}]`, `dmg>={args.dmg_rev_thr}`, `def>={args.def_rev_thr}`",
+        f"`dmg>={args.dmg_rev_thr}`",
         f"- **Overall `needs_review=true`**: **{n_old_rev} ({100*n_old_rev/max(1,n_tot):.1f}%) → {n_rev} ({100*n_rev/max(1,n_tot):.1f}%)** "
         f"(auto-accepted **{n_tot - n_rev}** / **{100*(n_tot-n_rev)/max(1,n_tot):.1f}%**)",
         "",
         "## Summary by Source",
-        "| source | shapes | old review | new review | auto-accept % | frames w/ review | occ=1 | dmg=1 | def=1 |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+        "| source | shapes | old review | new review | auto-accept % | frames w/ review | dmg=1 |",
+        "|---|---:|---:|---:|---:|---:|---:|",
     ]
     for src in sorted({p["source"] for p in preds}):
         sub = [p for p in preds if p["source"] == src]
@@ -249,12 +248,10 @@ def write_prefill_report(
         nor = sum(1 for p in sub if p["old_attrs"]["needs_review"])
         n_fr = len({p["frame"] for p in sub if p["new_attrs"]["needs_review"]})
         tot_fr = len({p["frame"] for p in sub})
-        n_occ = sum(1 for p in sub if p["new_attrs"]["occluded"])
         n_dmg = sum(1 for p in sub if p["new_attrs"]["damage"])
-        n_def = sum(1 for p in sub if p["new_attrs"]["deformed"])
         lines.append(
             f"| `{src}` | {len(sub)} | {nor} ({100*nor/len(sub):.1f}%) | **{nr} ({100*nr/len(sub):.1f}%)** | "
-            f"{100*(len(sub)-nr)/len(sub):.1f}% | {n_fr}/{tot_fr} | {n_occ} | {n_dmg} | {n_def} |"
+            f"{100*(len(sub)-nr)/len(sub):.1f}% | {n_fr}/{tot_fr} | {n_dmg} |"
         )
 
     lines.extend([
@@ -298,8 +295,8 @@ def write_prefill_report(
     lines.extend([
         "",
         "## Per-Job Review Breakdown (Sorted by Recommended Priority)",
-        "| job | src | shapes | new review | auto-accept | occ=1 | dmg=1 | def=1 | rare pkg/mat |",
-        "|---:|---|---:|---:|---:|---:|---:|---:|---:|",
+        "| job | src | shapes | new review | auto-accept | dmg=1 | rare pkg/mat |",
+        "|---:|---|---:|---:|---:|---:|---:|",
     ])
     by_job: dict[int, list[dict[str, Any]]] = defaultdict(list)
     for p in preds:
@@ -307,21 +304,19 @@ def write_prefill_report(
     job_rows = []
     for jid, sub in by_job.items():
         nr = sum(1 for p in sub if p["new_attrs"]["needs_review"])
-        n_occ = sum(1 for p in sub if p["new_attrs"]["occluded"])
         n_dmg = sum(1 for p in sub if p["new_attrs"]["damage"])
-        n_def = sum(1 for p in sub if p["new_attrs"]["deformed"])
         n_rare = sum(
             1 for p in sub
             if p["new_attrs"]["package_type"] in RARE_PKG or p["new_attrs"]["material_type"] in RARE_MAT
         )
-        # Higher ROI score: 2D jobs (aq/cx) with rare/review items + d3 jobs rich in damage/deformed/rare
-        roi = (n_dmg * 8 + n_def * 5 + n_rare * 2) / max(1, len(sub))
-        job_rows.append((roi, jid, sub[0]["source"], len(sub), nr, n_occ, n_dmg, n_def, n_rare))
+        # Higher ROI score: 2D jobs (aq/cx) with rare/review items + d3 jobs rich in damage/rare
+        roi = (n_dmg * 8 + n_rare * 2) / max(1, len(sub))
+        job_rows.append((roi, jid, sub[0]["source"], len(sub), nr, n_dmg, n_rare))
     job_rows.sort(key=lambda t: (-t[0], t[1]))
-    for _, jid, src, ns, nr, n_occ, n_dmg, n_def, n_rare in job_rows:
+    for _, jid, src, ns, nr, n_dmg, n_rare in job_rows:
         lines.append(
             f"| #{jid} | `{src}` | {ns} | {nr} ({100*nr/ns:.1f}%) | {100*(ns-nr)/ns:.1f}% | "
-            f"{n_occ} | {n_dmg} | {n_def} | {n_rare} |"
+            f"{n_dmg} | {n_rare} |"
         )
 
     report_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -340,7 +335,8 @@ def cmd_infer(args: argparse.Namespace) -> None:
     backbone = str(schema["backbone"])
 
     model = Stage2AttrNet(backbone_name=backbone, pretrained=False, drop_rate=0.0)
-    model.load_state_dict(ckpt["state_dict"], strict=True)
+    sd = {k: v for k, v in ckpt["state_dict"].items() if not k.startswith("def_head.")}
+    model.load_state_dict(sd, strict=True)
     model.to(device).eval()
 
     # Group shapes by image path to decode each image once
@@ -362,9 +358,7 @@ def cmd_infer(args: argparse.Namespace) -> None:
             out = model(x)
         pkg_logits = out["package_type"].float().cpu().numpy()
         mat_logits = out["material_type"].float().cpu().numpy()
-        occ_p = _sigmoid(out["occluded"].float().cpu().numpy())
         dmg_p = _sigmoid(out["damage"].float().cpu().numpy())
-        def_p = _sigmoid(out["deformed"].float().cpu().numpy())
         pkg_probs = _softmax(pkg_logits)
         mat_probs = _softmax(mat_logits)
 
@@ -382,15 +376,11 @@ def cmd_infer(args: argparse.Namespace) -> None:
             conf_mat = float(mp[m_order[0]])
             margin_mat = float(mp[m_order[0]] - mp[m_order[1]])
 
-            po = float(occ_p[i])
             pd = float(dmg_p[i])
-            pf = float(def_p[i])
 
             final_pkg = pred_pkg
             final_mat = pred_mat
-            final_occ = po >= float(opt_thr["occluded"])
             final_dmg = pd >= float(opt_thr["damage"])
-            final_def = pf >= float(opt_thr["deformed"])
 
             reasons: list[str] = []
 
@@ -401,7 +391,7 @@ def cmd_infer(args: argparse.Namespace) -> None:
                     reasons.append("prior_vacuum_conflict")
             if old["damage"]:
                 reasons.append("legacy_broken")
-                if not final_dmg and not final_def:
+                if not final_dmg:
                     final_dmg = True
 
             # Active-learning uncertainty & high-value triggers
@@ -409,12 +399,8 @@ def cmd_infer(args: argparse.Namespace) -> None:
                 reasons.append("low_pkg_conf")
             if conf_mat < args.mat_conf_thr or margin_mat < args.margin_thr:
                 reasons.append("low_mat_conf")
-            if args.occ_lo <= po <= args.occ_hi:
-                reasons.append("uncertain_occ")
             if pd >= args.dmg_rev_thr or old["damage"]:
                 reasons.append("suspect_damage")
-            if pf >= args.def_rev_thr:
-                reasons.append("suspect_deformed")
             if final_pkg in RARE_PKG or old["package_type"] in RARE_PKG:
                 reasons.append("rare_pkg")
             if final_mat in RARE_MAT or old["material_type"] in RARE_MAT:
@@ -437,9 +423,7 @@ def cmd_infer(args: argparse.Namespace) -> None:
                 "new_attrs": {
                     "package_type": final_pkg,
                     "material_type": final_mat,
-                    "occluded": bool(final_occ),
                     "damage": bool(final_dmg),
-                    "deformed": bool(final_def),
                     "needs_review": bool(needs_review),
                 },
                 "probs": {
@@ -449,9 +433,7 @@ def cmd_infer(args: argparse.Namespace) -> None:
                     "mat_pred": pred_mat,
                     "mat_conf": round(conf_mat, 4),
                     "mat_margin": round(margin_mat, 4),
-                    "occluded": round(po, 4),
                     "damage": round(pd, 4),
-                    "deformed": round(pf, 4),
                 },
                 "review_reasons": reasons,
             })
@@ -543,7 +525,6 @@ def cmd_push(args: argparse.Namespace) -> None:
                     updated_attrs.append(obj)
             sh_copy = dict(sh)
             sh_copy["attributes"] = updated_attrs
-            sh_copy["occluded"] = bool(new_a["occluded"])
             modified.append(sh_copy)
 
         assert len(modified) == len(pmap), f"Task {tid}: matched {len(modified)} vs expected {len(pmap)}"
@@ -579,7 +560,7 @@ def cmd_push(args: argparse.Namespace) -> None:
             c_mat[amap["material_type"]] += 1
             if bool(sh.get("occluded", False)):
                 c_bin["occluded"] += 1
-            for bk in ("damage", "deformed", "needs_review"):
+            for bk in ("damage", "needs_review"):
                 if parse_bool(amap.get(bk, "false")):
                     c_bin[bk] += 1
         print(f"Task {tid}: {len(shs)} shapes | pkg={dict(c_pkg)} | mat={dict(c_mat)} | true={dict(c_bin)}")
@@ -616,10 +597,7 @@ def main() -> None:
     p_inf.add_argument("--pkg-conf-thr", type=float, default=0.85)
     p_inf.add_argument("--mat-conf-thr", type=float, default=0.85)
     p_inf.add_argument("--margin-thr", type=float, default=0.50)
-    p_inf.add_argument("--occ-lo", type=float, default=0.25)
-    p_inf.add_argument("--occ-hi", type=float, default=0.70)
     p_inf.add_argument("--dmg-rev-thr", type=float, default=0.25)
-    p_inf.add_argument("--def-rev-thr", type=float, default=0.30)
     p_inf.set_defaults(func=cmd_infer)
 
     p_push = sub.add_parser("push")

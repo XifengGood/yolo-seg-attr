@@ -137,11 +137,9 @@ def compute_loss_bundle(
         label_smoothing=ce_mat.label_smoothing,
         reduction=reduction,
     )
-    l_occ = focal_bce_with_logits(out["occluded"], batch["occluded"], pos_weight=pos_weights["occluded"], reduction=reduction)
     l_dmg = focal_bce_with_logits(out["damage"], batch["damage"], pos_weight=pos_weights["damage"], reduction=reduction)
-    l_def = focal_bce_with_logits(out["deformed"], batch["deformed"], pos_weight=pos_weights["deformed"], reduction=reduction)
-    total = 1.0 * l_pkg + 1.0 * l_mat + 0.8 * l_occ + 1.0 * l_dmg + 1.0 * l_def
-    return {"total": total, "pkg": l_pkg, "mat": l_mat, "occ": l_occ, "dmg": l_dmg, "def": l_def}
+    total = 1.0 * l_pkg + 1.0 * l_mat + 1.0 * l_dmg
+    return {"total": total, "pkg": l_pkg, "mat": l_mat, "dmg": l_dmg}
 
 
 @torch.no_grad()
@@ -154,7 +152,7 @@ def predict_loader(
     pos_weights: dict[str, float],
 ) -> tuple[dict[str, np.ndarray], dict[str, np.ndarray], np.ndarray, float]:
     model.eval()
-    keys = ("package_type", "material_type", "occluded", "damage", "deformed")
+    keys = ("package_type", "material_type", "damage")
     t_buf = {k: [] for k in keys}
     l_buf = {k: [] for k in keys}
     loss_buf: list[np.ndarray] = []
@@ -256,16 +254,14 @@ def write_eval_report(
         )
 
     lines.extend(["", "## Per-Source Breakdown"])
-    lines.append("| source | n | pkg Acc/F1 | mat Acc/F1 | occ AP/F1@opt | dmg AP (pos) | def AP (pos) |")
-    lines.append("|---|---:|---|---|---|---|---|")
+    lines.append("| source | n | pkg Acc/F1 | mat Acc/F1 | dmg AP (pos) |")
+    lines.append("|---|---:|---|---|---|")
     for src, sm in sorted(per_source.items()):
         lines.append(
             f"| `{src}` | {sm['n']} | "
             f"{sm['package_type']['accuracy']:.3f}/{sm['package_type']['macro_f1']:.3f} | "
             f"{sm['material_type']['accuracy']:.3f}/{sm['material_type']['macro_f1']:.3f} | "
-            f"{sm['binary']['occluded']['ap']:.3f}/{sm['binary']['occluded']['f1_opt']:.3f} | "
-            f"{sm['binary']['damage']['ap']:.3f} ({sm['binary']['damage']['support_pos']}) | "
-            f"{sm['binary']['deformed']['ap']:.3f} ({sm['binary']['deformed']['support_pos']}) |"
+            f"{sm['binary']['damage']['ap']:.3f} ({sm['binary']['damage']['support_pos']}) |"
         )
 
     lines.extend(["", "## `package_type` Per-Class", "| class | precision | recall | F1 | support |", "|---|---:|---:|---:|---:|"])
@@ -289,13 +285,13 @@ def write_eval_report(
             lines.append(f"| `{bkey}` | {lv['ms_per_batch']:.3f} | {lv['ms_per_inst']:.3f} |")
 
     lines.extend(["", "## Top-15 Highest-Loss Validation Errors"])
-    lines.append("| # | loss | src | image | id | pkg (gt→pred) | mat (gt→pred) | occ (gt/p) | dmg (gt/p) | def (gt/p) |")
-    lines.append("|---:|---:|---|---|---:|---|---|---|---|---|")
+    lines.append("| # | loss | src | image | id | pkg (gt→pred) | mat (gt→pred) | dmg (gt/p) |")
+    lines.append("|---:|---:|---|---|---:|---|---|---|")
     for rank, e in enumerate(top_errors, start=1):
         lines.append(
             f"| {rank} | {e['loss']:.2f} | `{e['source']}` | `{e['file']}` | {e['id']} | "
             f"{e['pkg_gt']}→{e['pkg_pred']} | {e['mat_gt']}→{e['mat_pred']} | "
-            f"{int(e['occ_gt'])}/{e['occ_p']:.2f} | {int(e['dmg_gt'])}/{e['dmg_p']:.2f} | {int(e['def_gt'])}/{e['def_p']:.2f} |"
+            f"{int(e['dmg_gt'])}/{e['dmg_p']:.2f} |"
         )
 
     out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -378,7 +374,7 @@ def main() -> None:
             x = batch["input"].to(device, non_blocking=True)
             bt = {
                 k: batch[k].to(device, non_blocking=True)
-                for k in ("package_type", "material_type", "occluded", "damage", "deformed")
+                for k in ("package_type", "material_type", "damage")
             }
             optimizer.zero_grad(set_to_none=True)
             with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=use_amp):
@@ -425,16 +421,14 @@ def main() -> None:
             "score": cur_m["composite_score"],
             "pkg_f1": cur_m["package_type"]["macro_f1"],
             "mat_f1": cur_m["material_type"]["macro_f1"],
-            "occ_f1_opt": cur_m["binary"]["occluded"]["f1_opt"],
             "dmg_ap": cur_m["binary"]["damage"]["ap"],
-            "def_ap": cur_m["binary"]["deformed"]["ap"],
         }
         hist_rows.append(row)
         mark = " *BEST*" if improved else ""
         print(
             f"[Ep {epoch:02d}/{args.epochs}] lr={row['lr_head']:.2e} tr={tr_loss:.4f} va={cur_vloss:.4f} ({cur_tag}) "
             f"score={row['score']:.4f} | pkg={row['pkg_f1']:.3f} mat={row['mat_f1']:.3f} "
-            f"occ={row['occ_f1_opt']:.3f} dmgAP={row['dmg_ap']:.3f} defAP={row['def_ap']:.3f}{mark}",
+            f"dmgAP={row['dmg_ap']:.3f}{mark}",
             flush=True,
         )
 
@@ -505,9 +499,7 @@ def main() -> None:
     top_errors: list[dict[str, Any]] = []
     for i in order:
         r = val_recs[int(i)]
-        p_occ = float(1.0 / (1.0 + math.exp(-np.clip(logits["occluded"][i], -30.0, 30.0))))
         p_dmg = float(1.0 / (1.0 + math.exp(-np.clip(logits["damage"][i], -30.0, 30.0))))
-        p_def = float(1.0 / (1.0 + math.exp(-np.clip(logits["deformed"][i], -30.0, 30.0))))
         top_errors.append({
             "loss": round(float(inst_losses[i]), 3),
             "source": r["source"],
@@ -517,12 +509,8 @@ def main() -> None:
             "pkg_pred": PACKAGE_TYPES[int(logits["package_type"][i].argmax())],
             "mat_gt": MATERIAL_TYPES[int(targets["material_type"][i])],
             "mat_pred": MATERIAL_TYPES[int(logits["material_type"][i].argmax())],
-            "occ_gt": bool(targets["occluded"][i] >= 0.5),
-            "occ_p": round(p_occ, 3),
             "dmg_gt": bool(targets["damage"][i] >= 0.5),
             "dmg_p": round(p_dmg, 3),
-            "def_gt": bool(targets["deformed"][i] >= 0.5),
-            "def_p": round(p_def, 3),
         })
 
     # Export ONNX

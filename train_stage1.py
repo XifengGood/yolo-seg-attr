@@ -98,13 +98,16 @@ def evaluate_per_source(weights_path: Path, data_yaml: str, imgsz: int, batch_si
     )
 
     iouv = np.linspace(0.5, 0.95, 10)
-    src_metrics = {s: SegmentMetrics(names={0: "package"}) for s in ["all", *SOURCES]}
+    src_metrics: dict[str, SegmentMetrics] = {"all": SegmentMetrics(names={0: "package"})}
 
     for batch in loader:
         imgs = batch["img"].to(device)
         imgs = (imgs.half() if device.type == "cuda" else imgs.float()).div_(255.0)
         raw = model(imgs)
-        preds_t, proto = raw[0] if isinstance(raw[0], tuple) else raw
+        preds_t = raw[0]
+        proto = raw[1][-1] if isinstance(raw[1], (tuple, list)) else raw[1]
+        if isinstance(preds_t, (tuple, list)):
+            preds_t, proto = preds_t[0], preds_t[-1]
         det_list = nms.non_max_suppression(preds_t.float(), conf_thres=0.001, iou_thres=0.6, nc=1, max_det=300)
 
         h, w = imgs.shape[2:]
@@ -163,19 +166,22 @@ def evaluate_per_source(weights_path: Path, data_yaml: str, imgsz: int, batch_si
                 "im_name": Path(batch["im_file"][si]).name,
             }
             src_metrics["all"].update_stats(stat)
-            if src in src_metrics:
-                src_metrics[src].update_stats(stat)
+            if src not in src_metrics:
+                src_metrics[src] = SegmentMetrics(names={0: "package"})
+            src_metrics[src].update_stats(stat)
 
+    ordered_srcs = ["all", *sorted(k for k in src_metrics if k != "all")]
+    col_w = max(8, max(len(s) for s in ordered_srcs) + 2)
     print("\n=== Stage 1 Single-Class `package` mAP (by source) ===")
-    print(f"{'source':<8} {'box_mAP50':>10} {'box_mAP':>10} {'mask_mAP50':>11} {'mask_mAP':>10}")
-    for s in ["all", *SOURCES]:
+    print(f"{'source':<{col_w}} {'box_mAP50':>10} {'box_mAP':>10} {'mask_mAP50':>11} {'mask_mAP':>10}")
+    for s in ordered_srcs:
         m = src_metrics[s]
         if not m.stats.get("target_cls"):
             continue
         m.process()
         r = m.results_dict
         print(
-            f"{s:<8} {r['metrics/mAP50(B)']:10.4f} {r['metrics/mAP50-95(B)']:10.4f} "
+            f"{s:<{col_w}} {r['metrics/mAP50(B)']:10.4f} {r['metrics/mAP50-95(B)']:10.4f} "
             f"{r['metrics/mAP50(M)']:11.4f} {r['metrics/mAP50-95(M)']:10.4f}"
         )
 
@@ -233,6 +239,25 @@ def main() -> None:
     if args.eval_only:
         best_pt = Path(args.eval_only)
     else:
+        # Skip online yolo11n.pt / Arial.ttf downloads (avoids GitHub curl hangs in offline/slow networks)
+        import shutil
+        import ultralytics.engine.trainer as _utrainer
+        import ultralytics.utils as _uutils
+        import ultralytics.utils.checks as _uchecks
+
+        _utrainer.check_amp = lambda model: True
+        _uchecks.check_amp = lambda model: True
+        _arial = _uutils.USER_CONFIG_DIR / "Arial.ttf"
+        if not _arial.exists():
+            for _cand in (
+                Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+                Path("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"),
+            ):
+                if _cand.exists():
+                    _arial.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(_cand, _arial)
+                    break
+
         yolo = YOLO(args.model)
         yolo.train(
             data=args.data,
