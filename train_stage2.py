@@ -346,7 +346,7 @@ def main() -> None:
     print(f"CE mat weights: {w_mat.tolist()}")
     print(f"Focal BCE pos_weights: {pos_weights}")
 
-    model = Stage2AttrNet(backbone_name=args.backbone, pretrained=True, drop_rate=args.drop_rate).to(device)
+    model = Stage2AttrNet(backbone_name=args.backbone, pretrained=True, drop_rate=args.drop_rate, img_size=args.imgsz).to(device)
     ema = ModelEMA(model, decay=args.ema_decay)
 
     pgs = model.param_groups(lr=args.lr, backbone_lr_mult=args.backbone_lr_mult, weight_decay=args.weight_decay)

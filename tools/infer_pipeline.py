@@ -65,6 +65,44 @@ def _sigmoid(x: np.ndarray) -> np.ndarray:
     return 1.0 / (1.0 + np.exp(-np.clip(x, -30.0, 30.0)))
 
 
+def extract_clean_contours(
+    mask_f: np.ndarray,
+    img_w: int,
+    img_h: int,
+    min_rel_area: float = 0.05,
+    min_abs_area: float = 24.0,
+) -> list[np.ndarray]:
+    """Extract clean external polygon contours from a binary mask without bridge lines."""
+    m_bin = (mask_f > 0.5).astype(np.uint8)
+    if m_bin.shape[0] != img_h or m_bin.shape[1] != img_w:
+        m_bin = cv2.resize(m_bin, (img_w, img_h), interpolation=cv2.INTER_NEAREST)
+
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+    m_clean = cv2.morphologyEx(m_bin, cv2.MORPH_OPEN, kernel)
+    if int(m_clean.sum()) < 16:
+        m_clean = m_bin
+
+    contours, _ = cv2.findContours(m_clean, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if not contours:
+        return []
+
+    scored = []
+    for c in contours:
+        pts = c.reshape(-1, 2).astype(np.float32)
+        if len(pts) < 3:
+            continue
+        area = float(cv2.contourArea(pts))
+        if area >= min_abs_area:
+            scored.append((area, pts))
+    if not scored:
+        return []
+
+    scored.sort(key=lambda x: -x[0])
+    max_area = scored[0][0]
+    thr = max(min_abs_area, max_area * min_rel_area)
+    return [pts for area, pts in scored if area >= thr]
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--stage1", required=True)
@@ -93,7 +131,7 @@ def main() -> None:
     context_scale = float(schema["context_scale"])
     backbone = str(schema["backbone"])
 
-    s2 = Stage2AttrNet(backbone_name=backbone, pretrained=False, drop_rate=0.0)
+    s2 = Stage2AttrNet(backbone_name=backbone, pretrained=False, drop_rate=0.0, img_size=s2_imgsz)
     sd = {k: v for k, v in ckpt["state_dict"].items() if not k.startswith("def_head.")}
     s2.load_state_dict(sd, strict=True)
     s2.to(device).eval()
@@ -135,25 +173,27 @@ def main() -> None:
         if n > 0 and masks is not None:
             conf_arr = boxes.conf.cpu().numpy()
             xyxy_arr = boxes.xyxy.cpu().numpy()
-            polys_px = masks.xy
+            masks_np = masks.data.cpu().numpy()
 
             # Sort top-to-bottom, left-to-right
             order = sorted(range(n), key=lambda i: (round(float(xyxy_arr[i][1]) / 60), float(xyxy_arr[i][0])))
             valid_items = []
             crops = []
             for i in order:
-                if i < len(polys_px) and len(polys_px[i]) >= 3:
-                    pts = np.asarray(polys_px[i], dtype=np.float32)
-                    crops.append(
-                        extract_rgbm_crop(
-                            img_rgb=im_rgb,
-                            poly_xy=pts,
-                            out_size=s2_imgsz,
-                            context_scale=context_scale,
-                            augment=False,
+                if i < len(masks_np):
+                    c_list = extract_clean_contours(masks_np[i], w, h)
+                    if c_list:
+                        main_pts = c_list[0]
+                        crops.append(
+                            extract_rgbm_crop(
+                                img_rgb=im_rgb,
+                                poly_xy=main_pts,
+                                out_size=s2_imgsz,
+                                context_scale=context_scale,
+                                augment=False,
+                            )
                         )
-                    )
-                    valid_items.append((i, float(conf_arr[i]), xyxy_arr[i], pts))
+                        valid_items.append((i, float(conf_arr[i]), xyxy_arr[i], c_list))
 
             if crops:
                 t1 = time.perf_counter()
@@ -168,7 +208,7 @@ def main() -> None:
                 mat_probs = _softmax(out["material_type"].float().cpu().numpy())
                 dmg_p = _sigmoid(out["damage"].float().cpu().numpy())
 
-                for rank, (_, det_conf, xyxy, pts) in enumerate(valid_items):
+                for rank, (_, det_conf, xyxy, c_list) in enumerate(valid_items):
                     pi = int(pkg_probs[rank].argmax())
                     mi = int(mat_probs[rank].argmax())
                     pkg_name = PACKAGE_TYPES[pi]
@@ -187,25 +227,25 @@ def main() -> None:
                         "mat_conf": round(p_mat, 3),
                         "damage": is_dmg,
                         "damage_prob": round(p_dmg, 3),
-                        "_pts": pts,
+                        "_contours": c_list,
                     })
 
-        # Draw visualization
+        # Draw visualization (each contour independently -> no bridge lines)
         vis = im_bgr.copy()
         overlay = im_bgr.copy()
         for ins in insts_out:
             col = (0, 60, 255) if ins["damage"] else PKG_COLORS.get(ins["package_type"], (200, 200, 200))
-            pts_i = np.round(ins["_pts"]).astype(np.int32).reshape(-1, 1, 2)
-            cv2.fillPoly(overlay, [pts_i], col)
+            polys_i = [np.round(pts).astype(np.int32).reshape(-1, 1, 2) for pts in ins["_contours"]]
+            cv2.fillPoly(overlay, polys_i, col)
         cv2.addWeighted(overlay, 0.32, vis, 0.68, 0.0, vis)
 
         for ins in insts_out:
             col = (0, 60, 255) if ins["damage"] else PKG_COLORS.get(ins["package_type"], (200, 200, 200))
-            pts_i = np.round(ins["_pts"]).astype(np.int32).reshape(-1, 1, 2)
-            cv2.polylines(vis, [pts_i], True, col, 2, cv2.LINE_AA)
+            polys_i = [np.round(pts).astype(np.int32).reshape(-1, 1, 2) for pts in ins["_contours"]]
+            cv2.polylines(vis, polys_i, True, col, 2, cv2.LINE_AA)
 
-            # Label at polygon centroid
-            M = cv2.moments(pts_i)
+            # Label at main polygon centroid
+            M = cv2.moments(polys_i[0])
             if M["m00"] > 1e-3:
                 cx, cy = int(M["m10"] / M["m00"]), int(M["m01"] / M["m00"])
             else:
@@ -233,7 +273,7 @@ def main() -> None:
         out_img = vis_dir / img_p.name
         cv2.imwrite(str(out_img), vis, [int(cv2.IMWRITE_JPEG_QUALITY), 92])
 
-        clean_insts = [{k: v for k, v in ins.items() if k != "_pts"} for ins in insts_out]
+        clean_insts = [{k: v for k, v in ins.items() if k != "_contours"} for ins in insts_out]
         all_results.append({
             "file": img_p.name,
             "width": w,
